@@ -319,7 +319,13 @@ export function AnalyzePage() {
               {(uploading || uploadProgress > 0) && (
                 <div className="mt-4">
                   <div className="flex justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
-                    <span>{uploading ? 'Uploading & validating readability…' : 'Upload & extraction complete'}</span>
+                    <span>
+                      {uploading
+                        ? 'Uploading & validating readability…'
+                        : uploadError
+                          ? 'Upload failed'
+                          : 'Upload & extraction complete'}
+                    </span>
                     <span>{uploadProgress}%</span>
                   </div>
                   <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">

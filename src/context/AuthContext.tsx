@@ -25,6 +25,8 @@ interface AuthContextValue {
   loading: boolean;
   supabaseEnabled: boolean;
   signUp: (params: { fullName: string; email: string; password: string }) => Promise<{ message: string; needsVerification: boolean }>;
+  verifySignUpOtp: (params: { email: string; token: string }) => Promise<void>;
+  resendSignUpOtp: (email: string) => Promise<{ message: string }>;
   signIn: (params: { email: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ message: string }>;
@@ -94,7 +96,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         password,
         options: {
           data: { full_name: fullName },
-          emailRedirectTo: `${window.location.origin}/dashboard`,
         },
       });
       if (error) throw new Error(error.message);
@@ -102,7 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return {
         needsVerification,
         message: needsVerification
-          ? 'Account created! Please check your email inbox to verify your address before logging in.'
+          ? 'Account created! We sent a verification OTP code to your registered email. Enter it below to verify and sign in.'
           : 'Account created and signed in.',
       };
     }
@@ -136,6 +137,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       needsVerification: false,
       message: 'Signed in using Local Preview Mode (configure Supabase credentials for production email verification).',
     };
+  };
+
+  const verifySignUpOtp: AuthContextValue['verifySignUpOtp'] = async ({ email, token }) => {
+    if (!supabase) {
+      throw new Error('Email OTP verification requires Supabase Auth to be configured.');
+    }
+    const cleanToken = token.replace(/\s+/g, '');
+    const { data, error } = await supabase.auth.verifyOtp({
+      email,
+      token: cleanToken,
+      type: 'signup',
+    });
+    if (error) throw new Error(error.message);
+    if (!data.session && !data.user) {
+      throw new Error('Verification failed. Please check the OTP code and try again.');
+    }
+  };
+
+  const resendSignUpOtp: AuthContextValue['resendSignUpOtp'] = async (email) => {
+    if (!supabase) {
+      throw new Error('Email OTP resend requires Supabase Auth to be configured.');
+    }
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+    });
+    if (error) throw new Error(error.message);
+    return { message: 'A new OTP verification code has been sent to your email.' };
   };
 
   const signIn: AuthContextValue['signIn'] = async ({ email, password }) => {
@@ -207,6 +236,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         supabaseEnabled: isFrontendSupabaseConfigured,
         signUp,
+        verifySignUpOtp,
+        resendSignUpOtp,
         signIn,
         signOut,
         resetPassword,

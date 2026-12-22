@@ -8,7 +8,23 @@ import type {
 } from '@shared/types';
 import { supabase } from './supabase';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api';
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api';
+
+function normalizeApiBase(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '/api';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.pathname === '' || parsed.pathname === '/') {
+      return `${trimmed}/api`;
+    }
+  } catch {
+    // Relative path such as "/api"
+  }
+  return trimmed;
+}
+
+const API_BASE = normalizeApiBase(RAW_API_BASE);
 const LOCAL_USER_KEY = 'ats_local_preview_user';
 const GUEST_SESSION_KEY = 'ats_guest_session_id';
 
@@ -74,7 +90,21 @@ export async function uploadResumeFile(
           reject(new Error(body.error || 'Failed to upload and parse resume.'));
         }
       } catch {
-        reject(new Error('Unexpected response from server while uploading resume.'));
+        const contentType = xhr.getResponseHeader('content-type') || 'unknown';
+        const looksLikeHtml = contentType.includes('text/html') || /^\s*<!doctype|^\s*<html/i.test(xhr.responseText || '');
+        if (looksLikeHtml) {
+          reject(
+            new Error(
+              `Backend API returned HTML instead of JSON (HTTP ${xhr.status} from ${API_BASE}/resumes/upload). Make sure the Express backend is deployed and VITE_API_BASE_URL points to its /api URL.`
+            )
+          );
+        } else {
+          reject(
+            new Error(
+              `Unexpected non-JSON response from server while uploading resume (HTTP ${xhr.status}).`
+            )
+          );
+        }
       }
     };
 
