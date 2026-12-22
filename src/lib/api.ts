@@ -1,0 +1,237 @@
+import type {
+  AnalysisStageEvent,
+  BackendHealthStatus,
+  EvaluationType,
+  FullAnalysisRecord,
+  JobDescriptionInput,
+  UploadedResumeRecord,
+} from '@shared/types';
+import { supabase } from './supabase';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api';
+const LOCAL_USER_KEY = 'ats_local_preview_user';
+const GUEST_SESSION_KEY = 'ats_guest_session_id';
+
+function getOrCreateGuestId(): string {
+  let id = localStorage.getItem(GUEST_SESSION_KEY);
+  if (!id) {
+    id = `guest_${crypto.randomUUID().slice(0, 12)}`;
+    localStorage.setItem(GUEST_SESSION_KEY, id);
+  }
+  return id;
+}
+
+export async function getAuthHeader(): Promise<string> {
+  if (supabase) {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (token) return `Bearer ${token}`;
+  }
+  try {
+    const rawLocal = localStorage.getItem(LOCAL_USER_KEY);
+    if (rawLocal) {
+      const parsed = JSON.parse(rawLocal) as { id?: string };
+      if (parsed?.id) return `Bearer local-${parsed.id}`;
+    }
+  } catch {
+    // ignore
+  }
+  return `Guest ${getOrCreateGuestId()}`;
+}
+
+export async function fetchHealth(): Promise<BackendHealthStatus> {
+  const res = await fetch(`${API_BASE}/health`);
+  if (!res.ok) throw new Error('Backend API is unreachable.');
+  return res.json() as Promise<BackendHealthStatus>;
+}
+
+export async function uploadResumeFile(
+  file: File,
+  onProgress?: (pct: number) => void
+): Promise<UploadedResumeRecord> {
+  const authHeader = await getAuthHeader();
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}/resumes/upload`);
+    xhr.setRequestHeader('Authorization', authHeader);
+
+    xhr.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    });
+
+    xhr.onload = () => {
+      try {
+        const body = JSON.parse(xhr.responseText || '{}') as {
+          resume?: UploadedResumeRecord;
+          error?: string;
+        };
+        if (xhr.status >= 200 && xhr.status < 300 && body.resume) {
+          resolve(body.resume);
+        } else {
+          reject(new Error(body.error || 'Failed to upload and parse resume.'));
+        }
+      } catch {
+        reject(new Error('Unexpected response from server while uploading resume.'));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error during resume upload. Make sure the API server is running.'));
+    };
+
+    const formData = new FormData();
+    formData.append('resume', file);
+    xhr.send(formData);
+  });
+}
+
+export async function runAnalysisStream(
+  payload: {
+    resumeId: string;
+    evaluationType: EvaluationType;
+    jobDescription?: JobDescriptionInput;
+  },
+  onStage: (event: AnalysisStageEvent) => void
+): Promise<FullAnalysisRecord> {
+  const authHeader = await getAuthHeader();
+  const response = await fetch(`${API_BASE}/analyses/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: authHeader,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    let msg = 'Failed to start resume analysis.';
+    try {
+      const errBody = (await response.json()) as { error?: string };
+      if (errBody.error) msg = errBody.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+
+  if (!response.body) {
+    throw new Error('Streaming response not supported by this browser.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalAnalysis: FullAnalysisRecord | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const chunks = buffer.split('\n\n');
+    buffer = chunks.pop() || '';
+
+    for (const chunk of chunks) {
+      const lines = chunk.split('\n');
+      let eventName = 'message';
+      let dataLine = '';
+      for (const line of lines) {
+        if (line.startsWith('event:')) eventName = line.slice(6).trim();
+        if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+      }
+      if (!dataLine) continue;
+      const parsed = JSON.parse(dataLine);
+      if (eventName === 'stage') {
+        onStage(parsed as AnalysisStageEvent);
+      } else if (eventName === 'complete') {
+        finalAnalysis = (parsed as { analysis: FullAnalysisRecord }).analysis;
+      } else if (eventName === 'error') {
+        throw new Error((parsed as { error?: string }).error || 'Analysis failed.');
+      }
+    }
+  }
+
+  if (!finalAnalysis) {
+    throw new Error('Analysis stream closed before producing a report.');
+  }
+  return finalAnalysis;
+}
+
+export async function listAnalyses(): Promise<FullAnalysisRecord[]> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/analyses`, {
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) throw new Error('Unable to load analysis history.');
+  const data = (await res.json()) as { analyses: FullAnalysisRecord[] };
+  return data.analyses || [];
+}
+
+export async function getAnalysisById(id: string): Promise<FullAnalysisRecord> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/analyses/${encodeURIComponent(id)}`, {
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Analysis report not found.');
+  }
+  const data = (await res.json()) as { analysis: FullAnalysisRecord };
+  return data.analysis;
+}
+
+export async function deleteAnalysis(id: string): Promise<void> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/analyses/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) throw new Error('Unable to delete analysis.');
+}
+
+export async function listResumes(): Promise<UploadedResumeRecord[]> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/resumes`, {
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) throw new Error('Unable to load uploaded resumes.');
+  const data = (await res.json()) as { resumes: UploadedResumeRecord[] };
+  return data.resumes || [];
+}
+
+export async function deleteResume(id: string): Promise<void> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/resumes/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) throw new Error('Unable to delete resume.');
+}
+
+export async function clearAllAccountData(): Promise<void> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/account/data`, {
+    method: 'DELETE',
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) throw new Error('Unable to clear stored data.');
+}
+
+export async function submitContactMessage(payload: {
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+}): Promise<{ message: string }> {
+  const res = await fetch(`${API_BASE}/contact`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+  if (!res.ok) throw new Error(body.error || 'Could not submit your message.');
+  return { message: body.message || 'Message submitted successfully.' };
+}
