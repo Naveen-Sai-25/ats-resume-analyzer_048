@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Info, KeyRound, Loader2, Lock, Mail, RefreshCw, Shield } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Info, KeyRound, Loader2, Lock, Mail, RefreshCw, Shield } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 type AuthMode = 'login' | 'signup' | 'verify_otp' | 'forgot';
@@ -15,6 +15,7 @@ export function AuthPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
   const [needsResendPrompt, setNeedsResendPrompt] = useState(false);
@@ -35,6 +36,7 @@ export function AuthPage() {
     setError(null);
     setNotice(null);
     setNeedsResendPrompt(false);
+    setShowPassword(false);
     if (next !== 'verify_otp') setOtp('');
   };
 
@@ -172,17 +174,41 @@ export function AuthPage() {
 
           {(mode === 'login' || mode === 'signup') && (
             <div>
-              <label className="label-text" htmlFor="authPassword">Password</label>
-              <input
-                id="authPassword"
-                type="password"
-                required
-                minLength={6}
-                className="input-field"
-                placeholder="At least 6 characters"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="label-text mb-0" htmlFor="authPassword">Password</label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 transition hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
+                >
+                  {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  {showPassword ? 'Hide password' : 'Show password'}
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  id="authPassword"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={mode === 'signup' ? 6 : undefined}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  className="input-field pr-10"
+                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Enter your password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
           )}
 

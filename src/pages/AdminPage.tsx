@@ -4,6 +4,8 @@ import {
   AlertCircle,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   Loader2,
   LogOut,
   Search,
@@ -22,6 +24,7 @@ export function AdminPage() {
   // Admin login state
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
@@ -61,6 +64,7 @@ export function AdminPage() {
     try {
       await signInAsAdmin({ email: email.trim(), password });
       setPassword('');
+      setShowPassword(false);
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Admin login failed.');
     } finally {
@@ -162,16 +166,40 @@ export function AdminPage() {
             </div>
 
             <div>
-              <label className="label-text" htmlFor="adminPassword">Admin Password</label>
-              <input
-                id="adminPassword"
-                type="password"
-                required
-                className="input-field"
-                placeholder="Enter administrator password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="label-text mb-0" htmlFor="adminPassword">Admin Password</label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 transition hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
+                >
+                  {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  {showPassword ? 'Hide password' : 'Show password'}
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  id="adminPassword"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  className="input-field pr-10"
+                  placeholder="Enter administrator password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
             {loginError && (
