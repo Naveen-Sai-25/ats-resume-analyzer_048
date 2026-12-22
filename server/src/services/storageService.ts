@@ -3,12 +3,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
+  AdminDashboardStats,
   FullAnalysisRecord,
   JobDescriptionInput,
   UploadedResumeRecord,
   UserProfile,
 } from '../../../shared/types.js';
 import type { ParsedResume } from '../parsers/resumeParser.js';
+import { verifyAdminToken } from './adminAuth.js';
 
 const LOCAL_DATA_DIR = path.resolve(process.env.LOCAL_DATA_DIR || './server/data');
 const LOCAL_UPLOADS_DIR = path.join(LOCAL_DATA_DIR, 'uploads');
@@ -71,51 +73,184 @@ async function writeLocalStore(store: LocalStore): Promise<void> {
   await fs.writeFile(LOCAL_DB_PATH, JSON.stringify(store, null, 2), 'utf8');
 }
 
-export async function verifyBearerToken(authHeader?: string | null): Promise<{
+export interface AuthIdentity {
   userId: string;
   email: string;
   fullName: string;
-  isGuest: boolean;
-}> {
-  const client = getSupabaseAdmin();
-  if (client && authHeader?.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
-    if (token && !token.startsWith('local-')) {
-      const { data, error } = await client.auth.getUser(token);
-      if (!error && data?.user) {
-        return {
-          userId: data.user.id,
-          email: data.user.email || '',
-          fullName: (data.user.user_metadata?.full_name as string) || data.user.email?.split('@')[0] || 'User',
-          isGuest: false,
-        };
-      }
-    }
+  role: 'user' | 'admin';
+  authMode: 'supabase' | 'local_preview' | 'admin_env';
+}
+
+export async function verifyBearerToken(authHeader?: string | null): Promise<AuthIdentity | null> {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token) return null;
+
+  // 1. Dedicated backend-signed Admin session token
+  const adminPayload = verifyAdminToken(token);
+  if (adminPayload) {
+    return {
+      userId: 'admin',
+      email: adminPayload.email,
+      fullName: 'Administrator',
+      role: 'admin',
+      authMode: 'admin_env',
+    };
   }
 
-  // Fallback for local preview mode (never grants cross-user access; scoped per client session header)
-  if (!client && authHeader?.startsWith('Bearer local-')) {
-    const localId = authHeader.slice(13).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'local-user';
+  // 2. Supabase JWT verification (production mode)
+  const client = getSupabaseAdmin();
+  if (client && !token.startsWith('local-')) {
+    const { data, error } = await client.auth.getUser(token);
+    if (!error && data?.user) {
+      let role: 'user' | 'admin' =
+        data.user.app_metadata?.role === 'admin' ? 'admin' : 'user';
+      if (role !== 'admin') {
+        const { data: profileRow } = await client
+          .from('profiles')
+          .select('role, full_name')
+          .eq('id', data.user.id)
+          .maybeSingle();
+        if (profileRow?.role === 'admin') {
+          role = 'admin';
+        }
+      }
+      return {
+        userId: data.user.id,
+        email: data.user.email || '',
+        fullName:
+          (data.user.user_metadata?.full_name as string) ||
+          data.user.email?.split('@')[0] ||
+          'User',
+        role,
+        authMode: 'supabase',
+      };
+    }
+    return null;
+  }
+
+  // 3. Local Preview authenticated user token (only active when Supabase is not configured)
+  if (!client && token.startsWith('local-')) {
+    const localId = token.slice(6).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    if (!localId) return null;
     const store = await readLocalStore();
     const profile = store.profiles[localId];
     return {
       userId: localId,
       email: profile?.email || 'preview@local.dev',
       fullName: profile?.fullName || 'Local Preview User',
-      isGuest: false,
+      role: profile?.role === 'admin' ? 'admin' : 'user',
+      authMode: 'local_preview',
     };
   }
 
-  // Guest session (stateless analysis allowed without forcing signup first!)
-  const fallbackSession = (authHeader && authHeader.startsWith('Guest '))
-    ? authHeader.slice(6).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
-    : 'guest-session';
+  return null;
+}
+
+export async function listAllAnalysesForAdmin(): Promise<{
+  analyses: FullAnalysisRecord[];
+  stats: AdminDashboardStats;
+}> {
+  const client = getSupabaseAdmin();
+  let analyses: FullAnalysisRecord[] = [];
+
+  if (client) {
+    const [{ data: rows, error }, { data: profiles }] = await Promise.all([
+      client
+        .from('resume_analyses')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      client.from('profiles').select('id, full_name, email'),
+    ]);
+
+    if (error || !rows) {
+      analyses = [];
+    } else {
+      const profileMap = new Map<string, { fullName: string; email: string }>();
+      for (const p of profiles || []) {
+        profileMap.set(p.id, { fullName: p.full_name || '', email: p.email || '' });
+      }
+      analyses = rows.map((row) => {
+        const bundle = row.category_scores || {};
+        const p = profileMap.get(row.user_id);
+        return {
+          id: row.id,
+          userId: row.user_id,
+          userName: p?.fullName || bundle.userName || null,
+          userEmail: p?.email || bundle.userEmail || null,
+          resumeId: row.resume_id,
+          jobDescriptionId: row.job_description_id,
+          fileName: bundle.fileName || 'Resume',
+          fileType: bundle.fileType || 'pdf',
+          fileSizeBytes: bundle.fileSizeBytes || 0,
+          evaluationType: row.evaluation_type,
+          generalScore: Number(row.general_score),
+          jobMatchScore: row.job_match_score !== null ? Number(row.job_match_score) : null,
+          jobTitle: bundle.jobTitle || null,
+          companyName: bundle.companyName || null,
+          generalEvaluation: bundle.generalEvaluation,
+          jobMatchEvaluation: bundle.jobMatchEvaluation || null,
+          parsedMetrics: bundle.parsedMetrics,
+          aiMode: row.ai_mode || 'deterministic',
+          createdAt: row.created_at,
+          jobDescriptionInput: bundle.jobDescriptionInput || null,
+        } as FullAnalysisRecord;
+      });
+    }
+  } else {
+    const store = await readLocalStore();
+    analyses = store.analyses.map((a) => {
+      const p = store.profiles[a.userId];
+      return {
+        ...a,
+        userName: a.userName || p?.fullName || null,
+        userEmail: a.userEmail || p?.email || null,
+      };
+    });
+  }
+
+  const totalAnalyses = analyses.length;
+  const uniqueUsers = new Set(analyses.map((a) => a.userId)).size;
+  const jobRecords = analyses.filter((a) => a.jobMatchScore !== null);
+  const avgGeneralScore =
+    totalAnalyses > 0
+      ? Math.round(analyses.reduce((sum, a) => sum + a.generalScore, 0) / totalAnalyses)
+      : 0;
+  const avgJobMatchScore =
+    jobRecords.length > 0
+      ? Math.round(jobRecords.reduce((sum, a) => sum + (a.jobMatchScore ?? 0), 0) / jobRecords.length)
+      : null;
+
   return {
-    userId: fallbackSession || 'guest-session',
-    email: '',
-    fullName: 'Guest',
-    isGuest: true,
+    analyses,
+    stats: {
+      totalAnalyses,
+      uniqueUsers,
+      jobSpecificCount: jobRecords.length,
+      avgGeneralScore,
+      avgJobMatchScore,
+    },
   };
+}
+
+export async function getAnyAnalysisByIdForAdmin(analysisId: string): Promise<FullAnalysisRecord | null> {
+  const { analyses } = await listAllAnalysesForAdmin();
+  return analyses.find((a) => a.id === analysisId) || null;
+}
+
+export async function deleteAnyAnalysisForAdmin(analysisId: string): Promise<boolean> {
+  const client = getSupabaseAdmin();
+  if (client) {
+    const { error } = await client.from('resume_analyses').delete().eq('id', analysisId);
+    return !error;
+  }
+  const store = await readLocalStore();
+  const before = store.analyses.length;
+  store.analyses = store.analyses.filter((a) => a.id !== analysisId);
+  await writeLocalStore(store);
+  return store.analyses.length < before;
 }
 
 export async function saveUploadedResume(params: {
@@ -282,6 +417,8 @@ export async function saveAnalysisRecord(
         fileSizeBytes: updatedRecord.fileSizeBytes,
         jobTitle: updatedRecord.jobTitle,
         companyName: updatedRecord.companyName,
+        userName: updatedRecord.userName || null,
+        userEmail: updatedRecord.userEmail || null,
         jobDescriptionInput: jdInput || null,
       },
       strengths: updatedRecord.generalEvaluation.strengths,

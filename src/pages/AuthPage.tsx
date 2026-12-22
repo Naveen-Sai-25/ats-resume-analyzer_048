@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Info, KeyRound, Loader2, Lock, Mail, RefreshCw } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, Info, KeyRound, Loader2, Lock, Mail, RefreshCw, Shield } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 type AuthMode = 'login' | 'signup' | 'verify_otp' | 'forgot';
@@ -8,6 +8,8 @@ type AuthMode = 'login' | 'signup' | 'verify_otp' | 'forgot';
 export function AuthPage() {
   const { signIn, signUp, verifySignUpOtp, resendSignUpOtp, resetPassword, supabaseEnabled } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = ((location.state as { from?: string } | null)?.from) || '/dashboard';
 
   const [mode, setMode] = useState<AuthMode>('login');
   const [fullName, setFullName] = useState('');
@@ -46,7 +48,7 @@ export function AuthPage() {
     try {
       if (mode === 'login') {
         await signIn({ email: email.trim(), password });
-        navigate('/dashboard');
+        navigate(redirectTo, { replace: true });
       } else if (mode === 'signup') {
         if (fullName.trim().length < 2) throw new Error('Please enter your full name.');
         if (password.length < 6) throw new Error('Password must be at least 6 characters.');
@@ -59,7 +61,7 @@ export function AuthPage() {
           setResendCooldown(30);
           setMode('verify_otp');
         } else {
-          setTimeout(() => navigate('/dashboard'), 600);
+          setTimeout(() => navigate(redirectTo, { replace: true }), 600);
         }
       } else if (mode === 'verify_otp') {
         const cleanOtp = otp.replace(/\s+/g, '');
@@ -67,8 +69,8 @@ export function AuthPage() {
           throw new Error('Please enter the 6–8 digit OTP code sent to your email.');
         }
         await verifySignUpOtp({ email: email.trim(), token: cleanOtp });
-        setNotice('Email verified! Redirecting to your dashboard…');
-        setTimeout(() => navigate('/dashboard'), 500);
+        setNotice('Email verified! Redirecting you now…');
+        setTimeout(() => navigate(redirectTo, { replace: true }), 500);
       } else {
         const res = await resetPassword(email.trim());
         setNotice(res.message);
@@ -292,6 +294,14 @@ export function AuthPage() {
               </button>
             </p>
           )}
+          <div className="mt-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <Link
+              to="/admin"
+              className="inline-flex items-center gap-1.5 font-medium text-slate-500 transition hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-400"
+            >
+              <Shield className="h-3.5 w-3.5" /> Administrator Login
+            </Link>
+          </div>
         </div>
       </div>
     </div>

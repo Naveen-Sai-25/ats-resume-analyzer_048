@@ -1,141 +1,81 @@
 import React from 'react';
-import { ShieldCheck, Scale, Lock, Sparkles } from 'lucide-react';
-
-const GENERAL_RUBRIC = [
-  ['A', 'Resume Parsing and Readability', 15],
-  ['B', 'Resume Formatting and Structure', 10],
-  ['C', 'Section Headings', 5],
-  ['D', 'Contact Information', 5],
-  ['E', 'Professional Summary', 10],
-  ['F', 'Technical Skills', 10],
-  ['G', 'Education', 5],
-  ['H', 'Internship and Work Experience', 10],
-  ['I', 'Projects', 10],
-  ['J', 'Certifications and Achievements', 5],
-  ['K', 'Grammar and Consistency', 5],
-  ['L', 'Overall Professional Quality', 10],
-];
-
-const JD_RUBRIC = [
-  ['A', 'Job Title Matching', 5],
-  ['B', 'Technical Keyword Matching', 20],
-  ['C', 'Required Skills Matching', 15],
-  ['D', 'Preferred Skills Matching', 5],
-  ['E', 'Experience Relevance', 10],
-  ['F', 'Education Qualification Matching', 5],
-  ['G', 'Project Relevance', 10],
-  ['H', 'Certification Matching', 5],
-  ['I', 'Responsibilities Matching', 10],
-  ['J', 'Soft Skills Matching', 5],
-  ['K', 'Additional Requirements', 5],
-];
+import { Database, Lock, ShieldCheck, Trash2 } from 'lucide-react';
 
 export function AboutPage() {
   return (
-    <div className="mx-auto max-w-5xl animate-fade-in px-4 py-10 sm:px-6 lg:px-8">
-      <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-        About Our Methodology & Principles
-      </h1>
-      <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-        ATS Resume Analyzer evaluates actual extracted document content using two separate, transparent
-        evaluation engines. We never generate random percentages or combine unrelated scores.
-      </p>
-
-      <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          { icon: Scale, title: 'Dual Independent Engines', text: 'General ATS Score and Job Match Score are always reported separately.' },
-          { icon: Sparkles, title: 'Anti-Fabrication AI', text: 'Suggestions strictly preserve original facts—no invented skills, metrics, or jobs.' },
-          { icon: ShieldCheck, title: 'Fresher-Friendly', text: 'Students without employment history are evaluated fairly on academic projects and skills.' },
-          { icon: Lock, title: 'Private by Design', text: 'Server-side parsing, private storage buckets, RLS policies, and instant deletion.' },
-        ].map((item) => {
-          const Icon = item.icon;
-          return (
-            <div key={item.title} className="card p-5">
-              <Icon className="h-5 w-5 text-brand-600 dark:text-brand-400" />
-              <h2 className="mt-3 text-sm font-bold text-slate-900 dark:text-white">{item.title}</h2>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{item.text}</p>
-            </div>
-          );
-        })}
+    <div className="mx-auto max-w-4xl animate-fade-in px-4 py-12 sm:px-6 lg:px-8">
+      <div className="text-center">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3.5 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
+          <ShieldCheck className="h-3.5 w-3.5" /> Your Privacy Matters
+        </span>
+        <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl dark:text-white">
+          About ATS Resume Analyzer
+        </h1>
+        <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300">
+          A clean, easy-to-use workspace built to help job seekers review, organize, and improve
+          their resumes with confidence.
+        </p>
       </div>
 
-      {/* Rubric Tables */}
-      <div className="mt-10 grid gap-6 lg:grid-cols-2">
-        <div className="card p-6">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            General ATS Engine (100 Points)
-          </h2>
-          <table className="mt-4 w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500 dark:border-slate-800">
-                <th className="py-2">Code</th>
-                <th className="py-2">Category</th>
-                <th className="py-2 text-right">Points</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {GENERAL_RUBRIC.map(([code, label, pts]) => (
-                <tr key={code}>
-                  <td className="py-2 font-mono text-xs font-bold text-slate-400">{code}</td>
-                  <td className="py-2 text-slate-800 dark:text-slate-200">{label}</td>
-                  <td className="py-2 text-right font-semibold text-brand-700 dark:text-brand-300">{pts}</td>
-                </tr>
-              ))}
-              <tr className="font-bold">
-                <td className="pt-3" colSpan={2}>Total</td>
-                <td className="pt-3 text-right">100</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div className="card p-6">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            Job-Specific Engine (Normalized to 100)
-          </h2>
-          <table className="mt-4 w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500 dark:border-slate-800">
-                <th className="py-2">Code</th>
-                <th className="py-2">Category</th>
-                <th className="py-2 text-right">Points</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {JD_RUBRIC.map(([code, label, pts]) => (
-                <tr key={code}>
-                  <td className="py-2 font-mono text-xs font-bold text-slate-400">{code}</td>
-                  <td className="py-2 text-slate-800 dark:text-slate-200">{label}</td>
-                  <td className="py-2 text-right font-semibold text-emerald-700 dark:text-emerald-300">{pts}</td>
-                </tr>
-              ))}
-              <tr className="font-bold">
-                <td className="pt-3" colSpan={2}>Raw Total (normalized × 100 ÷ 95)</td>
-                <td className="pt-3 text-right">95 → 100</td>
-              </tr>
-            </tbody>
-          </table>
+      {/* Secure Data Storage Statement */}
+      <div id="privacy" className="card mt-10 p-6 sm:p-8">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+            <Database className="h-6 w-6" />
+          </div>
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+              Your Personal Data Is Securely Stored
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              All personal information, uploaded resumes, job descriptions, and saved report history
+              are securely stored in our protected database. Each account is isolated so you can
+              only access your own records, and your uploaded files are kept in private storage
+              that is never publicly listed.
+            </p>
+            <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              You stay in full control of your data at all times—you can review your saved history
+              or permanently delete any resume, report, or your entire stored history directly from
+              your account whenever you choose.
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* Privacy & Disclaimer */}
-      <div id="privacy" className="card mt-8 space-y-3 p-6 text-sm text-slate-600 dark:text-slate-400">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">Privacy, Security & Disclaimer</h2>
-        <p>
-          All uploaded PDF and DOCX documents are validated for format, size (≤ 10 MB), file signature, and text
-          readability on the backend server. Secret AI API keys and Supabase service role credentials stay strictly
-          server-side and are never exposed to the browser bundle.
-        </p>
-        <p>
-          When connected to Supabase, resumes are stored in a private Storage bucket scoped by user ID folder with
-          strict PostgreSQL Row Level Security (RLS) policies ensuring no user can read another user&apos;s data.
-          Users can delete any individual analysis, resume, or all stored data from their Profile page at any time.
-        </p>
-        <p className="font-medium text-slate-800 dark:text-slate-200">
-          Disclaimer: Scores and evaluation bands (90–100 Excellent, 80–89 Very Good, 70–79 Good, 60–69 Needs
-          Improvement, Below 60 Requires Significant Improvement) are independent, platform-defined ATS compatibility
-          estimates—not official cutoffs from any specific employer&apos;s ATS software.
-        </p>
+      {/* Trust Highlights */}
+      <div className="mt-6 grid gap-5 sm:grid-cols-3">
+        <div className="card p-5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-950/60 dark:text-brand-400">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h3 className="mt-4 text-sm font-bold text-slate-900 dark:text-white">Account-Only Access</h3>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            Every user must sign in to check a resume or view past reports, keeping your personal
+            history private to your account.
+          </p>
+        </div>
+
+        <div className="card p-5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <h3 className="mt-4 text-sm font-bold text-slate-900 dark:text-white">Protected Database &amp; Storage</h3>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            Database access rules and private file storage work together to keep your resumes and
+            contact details safe from unauthorized access.
+          </p>
+        </div>
+
+        <div className="card p-5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+            <Trash2 className="h-5 w-5" />
+          </div>
+          <h3 className="mt-4 text-sm font-bold text-slate-900 dark:text-white">Full Control to Delete</h3>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            Remove an individual report, delete an uploaded resume, or clear all your saved data
+            anytime from your Profile page.
+          </p>
+        </div>
       </div>
     </div>
   );

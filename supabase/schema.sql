@@ -13,9 +13,31 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   full_name text not null default '',
   email text not null unique,
+  role text not null default 'user' check (role in ('user', 'admin')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Safe upgrade if profiles table already exists without role column
+alter table public.profiles
+  add column if not exists role text not null default 'user'
+  check (role in ('user', 'admin'));
+
+-- Helper to verify admin role without triggering recursive RLS checks
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = auth.uid()
+      and role = 'admin'
+  );
+$$;
 
 -- Automatically create a profile row when a new Supabase Auth user signs up
 create or replace function public.handle_new_user()
@@ -146,73 +168,92 @@ alter table public.resume_analyses enable row level security;
 alter table public.reports enable row level security;
 alter table public.contact_messages enable row level security;
 
--- profiles policies
+-- profiles policies (prevent self-escalation of role!)
+drop policy if exists "Users can view own profile" on public.profiles;
 create policy "Users can view own profile"
   on public.profiles for select
-  using (auth.uid() = id);
+  using (auth.uid() = id or public.is_admin());
 
+drop policy if exists "Users can update own profile" on public.profiles;
 create policy "Users can update own profile"
   on public.profiles for update
   using (auth.uid() = id)
-  with check (auth.uid() = id);
+  with check (
+    auth.uid() = id
+    and role = (select p.role from public.profiles p where p.id = auth.uid())
+  );
 
+drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
   on public.profiles for insert
-  with check (auth.uid() = id);
+  with check (auth.uid() = id and role = 'user');
 
--- resumes policies
+-- resumes policies (users see only their own; admins see all)
+drop policy if exists "Users can view own resumes" on public.resumes;
 create policy "Users can view own resumes"
   on public.resumes for select
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id or public.is_admin());
 
+drop policy if exists "Users can insert own resumes" on public.resumes;
 create policy "Users can insert own resumes"
   on public.resumes for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can delete own resumes" on public.resumes;
 create policy "Users can delete own resumes"
   on public.resumes for delete
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id or public.is_admin());
 
 -- job_descriptions policies
+drop policy if exists "Users can view own job descriptions" on public.job_descriptions;
 create policy "Users can view own job descriptions"
   on public.job_descriptions for select
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id or public.is_admin());
 
+drop policy if exists "Users can insert own job descriptions" on public.job_descriptions;
 create policy "Users can insert own job descriptions"
   on public.job_descriptions for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can delete own job descriptions" on public.job_descriptions;
 create policy "Users can delete own job descriptions"
   on public.job_descriptions for delete
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id or public.is_admin());
 
--- resume_analyses policies
+-- resume_analyses policies (users see only their own; admins see all)
+drop policy if exists "Users can view own analyses" on public.resume_analyses;
 create policy "Users can view own analyses"
   on public.resume_analyses for select
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id or public.is_admin());
 
+drop policy if exists "Users can insert own analyses" on public.resume_analyses;
 create policy "Users can insert own analyses"
   on public.resume_analyses for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can delete own analyses" on public.resume_analyses;
 create policy "Users can delete own analyses"
   on public.resume_analyses for delete
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id or public.is_admin());
 
 -- reports policies
+drop policy if exists "Users can view own reports" on public.reports;
 create policy "Users can view own reports"
   on public.reports for select
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id or public.is_admin());
 
+drop policy if exists "Users can insert own reports" on public.reports;
 create policy "Users can insert own reports"
   on public.reports for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can delete own reports" on public.reports;
 create policy "Users can delete own reports"
   on public.reports for delete
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id or public.is_admin());
 
 -- contact_messages: insert allowed for anon/authenticated, no public SELECT
+drop policy if exists "Anyone can submit contact message" on public.contact_messages;
 create policy "Anyone can submit contact message"
   on public.contact_messages for insert
   with check (true);
@@ -245,6 +286,7 @@ values (
 on conflict (id) do nothing;
 
 -- Storage RLS for resumes bucket
+drop policy if exists "Users can upload own resumes" on storage.objects;
 create policy "Users can upload own resumes"
   on storage.objects for insert
   with check (
@@ -252,21 +294,30 @@ create policy "Users can upload own resumes"
     and auth.uid()::text = (storage.foldername(name))[1]
   );
 
+drop policy if exists "Users can view own resumes" on storage.objects;
 create policy "Users can view own resumes"
   on storage.objects for select
   using (
     bucket_id = 'resumes'
-    and auth.uid()::text = (storage.foldername(name))[1]
+    and (
+      auth.uid()::text = (storage.foldername(name))[1]
+      or public.is_admin()
+    )
   );
 
+drop policy if exists "Users can delete own resumes" on storage.objects;
 create policy "Users can delete own resumes"
   on storage.objects for delete
   using (
     bucket_id = 'resumes'
-    and auth.uid()::text = (storage.foldername(name))[1]
+    and (
+      auth.uid()::text = (storage.foldername(name))[1]
+      or public.is_admin()
+    )
   );
 
 -- Storage RLS for reports bucket
+drop policy if exists "Users can upload own reports" on storage.objects;
 create policy "Users can upload own reports"
   on storage.objects for insert
   with check (
@@ -274,16 +325,24 @@ create policy "Users can upload own reports"
     and auth.uid()::text = (storage.foldername(name))[1]
   );
 
+drop policy if exists "Users can view own reports" on storage.objects;
 create policy "Users can view own reports"
   on storage.objects for select
   using (
     bucket_id = 'reports'
-    and auth.uid()::text = (storage.foldername(name))[1]
+    and (
+      auth.uid()::text = (storage.foldername(name))[1]
+      or public.is_admin()
+    )
   );
 
+drop policy if exists "Users can delete own reports" on storage.objects;
 create policy "Users can delete own reports"
   on storage.objects for delete
   using (
     bucket_id = 'reports'
-    and auth.uid()::text = (storage.foldername(name))[1]
+    and (
+      auth.uid()::text = (storage.foldername(name))[1]
+      or public.is_admin()
+    )
   );

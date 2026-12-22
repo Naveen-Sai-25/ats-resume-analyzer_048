@@ -144,11 +144,11 @@ function buildDeterministicSuggestions(
       id: `sug-${idx++}`,
       section: 'Technical Skills',
       originalText: skillsText.slice(0, 240),
-      problemIdentified: 'Skills appear as a flat ungrouped list, making scanning slower for recruiters.',
+      problemIdentified: 'Your skills are listed in one long line, which makes them harder to scan quickly.',
       suggestedRevisedText:
-        'Group your EXISTING listed skills into clear categories (e.g., Languages: ... | Frameworks/Libraries: ... | Tools & Platforms: ... | Databases: ... | Protocols/Hardware: ...).',
+        'Group the skills you already have under simple labels (for example: Languages, Frameworks, Tools, Databases).',
       reasonForImprovement:
-        'Categorized skill groups improve readability for both ATS keyword extraction and human reviewers without adding unsupported skills.',
+        'Grouping skills makes your resume much easier to read in a few seconds.',
       source: 'rule_based',
     });
   }
@@ -161,10 +161,10 @@ function buildDeterministicSuggestions(
       id: `sug-${idx++}`,
       section: 'Grammar & Consistency',
       originalText: top.map((t) => `"${t.snippet}"`).join(', '),
-      problemIdentified: `Detected ${spellingIssues.length} spelling or technical capitalization issue(s).`,
+      problemIdentified: `Found ${spellingIssues.length} small spelling or capitalization issue(s).`,
       suggestedRevisedText: top.map((t) => `"${t.suggestion}"`).join(', '),
       reasonForImprovement:
-        'Exact, properly capitalized spelling ensures ATS keyword matchers recognize your real skills accurately.',
+        'Using the right spelling and capitalization makes your resume look polished and ensures every skill is picked up cleanly.',
       source: 'rule_based',
     });
   }
@@ -178,10 +178,10 @@ function buildDeterministicSuggestions(
         id: `sug-${idx++}`,
         section: 'Job Description Alignment',
         originalText: partialItems.map((p) => `${p.matchedTerm ?? 'Related term'} (related to ${p.keyword})`).join('; '),
-        problemIdentified: 'Resume uses adjacent technologies or terminology instead of the exact JD terms.',
-        suggestedRevisedText: `Where truthful to your actual work, clarify your exact experience with: ${partialItems.map((p) => p.keyword).join(', ')}. Keep existing factual descriptions intact.`,
+        problemIdentified: 'Your resume uses closely related skills instead of the exact words in the job post.',
+        suggestedRevisedText: `If you have actually used ${partialItems.map((p) => p.keyword).join(', ')}, mention those exact names so hiring teams can spot them right away.`,
         reasonForImprovement:
-          'Helps ATS systems connect your genuine experience to the employer’s terminology without exaggerating or fabricating skills.',
+          'Matching the wording used in the job description makes your real experience much easier to notice.',
         source: 'rule_based',
       });
     } else if (missingReq.length > 0) {
@@ -201,14 +201,15 @@ function buildDeterministicSuggestions(
   return suggestions;
 }
 
-const ANTI_FABRICATION_SYSTEM_PROMPT = `You are an expert, ethical ATS resume reviewer.
-STRICT RULES:
-1. Analyze ONLY the factual content provided in the resume text.
-2. NEVER fabricate, invent, or hallucinate skills, certifications, internships, job titles, companies, project outcomes, numbers, percentages, or dates.
-3. When suggesting metrics, use bracketed placeholders like [your actual measured result] instead of fake numbers.
-4. Return ONLY a valid JSON array of up to 5 objects, each with exact keys:
+const ANTI_FABRICATION_SYSTEM_PROMPT = `You are a friendly, honest resume coach writing in plain, natural English.
+RULES:
+1. Base every tip strictly on what is actually written in the resume.
+2. NEVER make up skills, certificates, jobs, titles, numbers, percentages, or results.
+3. If you recommend adding a number, use a simple placeholder like [your real result].
+4. Write warmly and clearly—avoid robotic wording or heavy jargon.
+5. Return ONLY a valid JSON array of up to 5 objects, each with exact keys:
    "section", "originalText", "problemIdentified", "suggestedRevisedText", "reasonForImprovement".
-5. Quote "originalText" verbatim from the resume text.`;
+6. Quote "originalText" directly from the resume.`;
 
 function safeParseSuggestionsJson(raw: string): RewriteSuggestion[] | null {
   try {

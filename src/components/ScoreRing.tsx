@@ -12,9 +12,9 @@ interface ScoreRingProps {
 
 const ACCENT_CLASSES = {
   indigo: {
-    ring: '#4f46e5',
+    ring: '#2563eb',
     badge: 'bg-brand-50 text-brand-700 border-brand-200 dark:bg-brand-950/60 dark:text-brand-300 dark:border-brand-800',
-    glow: 'from-brand-500/10 to-indigo-500/5',
+    glow: 'from-brand-500/10 to-cyan-500/5',
   },
   emerald: {
     ring: '#059669',

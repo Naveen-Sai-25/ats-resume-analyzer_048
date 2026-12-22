@@ -79,18 +79,18 @@ export function HomePage() {
   return (
     <div className="animate-fade-in">
       {/* Hero Section */}
-      <section className="relative overflow-hidden border-b border-slate-200/70 bg-gradient-to-b from-brand-50/70 via-white to-slate-50 dark:border-slate-800/70 dark:from-brand-950/30 dark:via-slate-950 dark:to-slate-950">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-brand-200/35 via-transparent to-transparent dark:from-brand-700/15" />
+      <section className="relative overflow-hidden border-b border-slate-200/70 bg-gradient-to-b from-brand-50/80 via-white to-slate-50 dark:border-slate-800/70 dark:from-brand-950/35 dark:via-slate-950 dark:to-slate-950">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-cyan-200/30 via-transparent to-transparent dark:from-brand-700/15" />
         <div className="relative mx-auto max-w-7xl px-4 pb-20 pt-16 sm:px-6 sm:pb-24 sm:pt-24 lg:px-8">
           <div className="mx-auto max-w-3xl text-center">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-brand-200 bg-white/80 px-4 py-1.5 text-xs font-semibold text-brand-700 shadow-sm backdrop-blur dark:border-brand-800 dark:bg-slate-900/80 dark:text-brand-300">
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-brand-200 bg-white/85 px-4 py-1.5 text-xs font-semibold text-brand-700 shadow-sm backdrop-blur dark:border-brand-800 dark:bg-slate-900/80 dark:text-brand-300">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Transparent 100-Point Scoring · Zero Fabricated Claims
+              Simple, Honest Resume Feedback · Private Account History
             </div>
 
             <h1 className="text-4xl font-extrabold tracking-tight text-slate-900 sm:text-5xl lg:text-6xl dark:text-white">
               Know Your Resume Score{' '}
-              <span className="bg-gradient-to-r from-brand-600 to-indigo-500 bg-clip-text text-transparent dark:from-brand-400 dark:to-indigo-300">
+              <span className="bg-gradient-to-r from-brand-600 to-cyan-500 bg-clip-text text-transparent dark:from-brand-400 dark:to-cyan-300">
                 Before Applying.
               </span>
             </h1>

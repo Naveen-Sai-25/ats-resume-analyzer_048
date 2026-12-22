@@ -419,17 +419,17 @@ export async function runJobMatchEvaluation(
 
   // Exact spec category weights A–K (sum = 95 pts → normalized transparently to 100!)
   const categories: CategoryScore[] = [
-    buildCategory('jd-a', 'A', 'Job Title Matching', 5, titleCriteria, 'Compares target job title terminology with your resume.'),
-    buildCategory('jd-b', 'B', 'Technical Keyword Matching', 20, techCriteria, 'Weighted match across languages, frameworks, tools, DBs, cloud & protocols.'),
-    buildCategory('jd-c', 'C', 'Required Skills Matching', 15, reqCriteria, 'Prioritizes mandatory skills stated in the job description.'),
-    buildCategory('jd-d', 'D', 'Preferred Skills Matching', 5, prefCriteria, 'Checks bonus/preferred technical skills.'),
-    buildCategory('jd-e', 'E', 'Experience Relevance', 10, expCriteria, 'Evaluates relevant internship/work exposure and required tools.'),
-    buildCategory('jd-f', 'F', 'Education Qualification Matching', 5, eduCriteria, 'Matches degree level and specialization expectations.'),
-    buildCategory('jd-g', 'G', 'Project Relevance', 10, projCriteria, 'Evaluates how strongly your projects apply the target role stack.'),
-    buildCategory('jd-h', 'H', 'Certification Matching', 5, certCriteria, 'Checks mandatory and preferred certifications referenced in JD.'),
-    buildCategory('jd-i', 'I', 'Responsibilities Matching', 10, respCriteria, 'Matches action areas such as development, testing, debugging, and documentation.'),
-    buildCategory('jd-j', 'J', 'Soft Skills Matching', 5, softCriteria, 'Checks collaboration, communication, leadership, and problem-solving evidence.'),
-    buildCategory('jd-k', 'K', 'Additional Requirements', 5, addCriteria, 'Checks location, work authorization, shift, and availability mentions.'),
+    buildCategory('jd-a', 'A', 'Job Title Matching', 5, titleCriteria, 'Checks whether your resume reflects the role you are applying for.'),
+    buildCategory('jd-b', 'B', 'Technical Keyword Matching', 20, techCriteria, 'Checks how many important tools, languages, and skills from the job post appear in your resume.'),
+    buildCategory('jd-c', 'C', 'Required Skills Matching', 15, reqCriteria, 'Focuses on the must-have skills asked for in the job description.'),
+    buildCategory('jd-d', 'D', 'Preferred Skills Matching', 5, prefCriteria, 'Checks the nice-to-have skills that help you stand out.'),
+    buildCategory('jd-e', 'E', 'Experience Relevance', 10, expCriteria, 'Looks at how closely your work or internship experience matches the role.'),
+    buildCategory('jd-f', 'F', 'Education Qualification Matching', 5, eduCriteria, 'Checks whether your degree and field line up with the job requirements.'),
+    buildCategory('jd-g', 'G', 'Project Relevance', 10, projCriteria, 'Sees how well your projects show the exact skills needed for this job.'),
+    buildCategory('jd-h', 'H', 'Certification Matching', 5, certCriteria, 'Looks for any certificates mentioned in the job posting.'),
+    buildCategory('jd-i', 'I', 'Responsibilities Matching', 10, respCriteria, 'Checks whether you have done similar day-to-day work like building, testing, or documenting.'),
+    buildCategory('jd-j', 'J', 'Soft Skills Matching', 5, softCriteria, 'Looks for teamwork, communication, leadership, and problem-solving.'),
+    buildCategory('jd-k', 'K', 'Additional Requirements', 5, addCriteria, 'Checks practical details like location, work authorization, shifts, or availability.'),
   ];
 
   const rawMaxPoints = 95;
@@ -531,7 +531,7 @@ export async function runJobMatchEvaluation(
       rawPoints,
       rawMaxPoints,
       normalizationNote:
-        'The 11 specified job-match category weights (A–K) sum to 95 points. To report a true 0–100 Job Match Score transparently, the raw weighted total is normalized via (Raw Points ÷ 95) × 100.',
+        'Your job match score is scaled smoothly out of 100 based on the 11 areas above so it is easy to read at a glance.',
       scoreBand: getScoreBand(score),
       jobTitle: jd.jobTitle,
       companyName: jd.companyName || null,
@@ -542,8 +542,6 @@ export async function runJobMatchEvaluation(
       strengths,
       weaknesses,
       suggestions,
-      disclaimer:
-        'This Job Match Score is an independent estimate comparing your resume against the pasted job description. It is NEVER combined with your General ATS Score and is not an official employer ATS cutoff.',
     },
   };
 }

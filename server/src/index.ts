@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import multer from 'multer';
@@ -16,22 +16,36 @@ import { runJobMatchEvaluation } from './engines/jobMatchEngine.js';
 import { getConfiguredAiProvider } from './analyzers/aiSuggestionEngine.js';
 import {
   deleteAllUserData,
+  deleteAnyAnalysisForAdmin,
   deleteUserAnalysis,
   deleteUserResume,
+  getAnyAnalysisByIdForAdmin,
   getResumeWithText,
+  getUserAnalysisById,
   isSupabaseConfigured,
+  listAllAnalysesForAdmin,
   listUserAnalyses,
   listUserResumes,
-  getUserAnalysisById,
   saveAnalysisRecord,
   saveContactMessage,
   saveUploadedResume,
   verifyBearerToken,
+  type AuthIdentity,
 } from './services/storageService.js';
+import {
+  isAdminEnvConfigured,
+  issueAdminToken,
+  verifyAdminEnvCredentials,
+} from './services/adminAuth.js';
+import { isContactEmailConfigured, sendContactEmail } from './services/emailService.js';
 import type { BackendHealthStatus, FullAnalysisRecord } from '../../shared/types.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
+
+interface AuthedRequest extends Request {
+  auth?: AuthIdentity;
+}
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(
@@ -63,12 +77,51 @@ const analyzeRequestSchema = z.object({
   jobDescription: jobDescriptionSchema.optional(),
 });
 
+const adminLoginSchema = z.object({
+  email: z.string().trim().email('Please enter a valid admin email.'),
+  password: z.string().min(1, 'Please enter your admin password.'),
+});
+
 const contactSchema = z.object({
   name: z.string().trim().min(2, 'Please enter your name.').max(120),
   email: z.string().trim().email('Please enter a valid email address.').max(160),
   subject: z.string().trim().min(3, 'Please enter a subject.').max(180),
   message: z.string().trim().min(10, 'Message must be at least 10 characters.').max(4000),
 });
+
+async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const auth = await verifyBearerToken(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Please log in to continue.' });
+      return;
+    }
+    req.auth = auth;
+    next();
+  } catch (err) {
+    console.error('[auth error]', err);
+    res.status(401).json({ error: 'Invalid or expired session. Please log in again.' });
+  }
+}
+
+async function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const auth = await verifyBearerToken(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Admin login required.' });
+      return;
+    }
+    if (auth.role !== 'admin') {
+      res.status(403).json({ error: 'Access denied. Administrator permissions are required.' });
+      return;
+    }
+    req.auth = auth;
+    next();
+  } catch (err) {
+    console.error('[admin auth error]', err);
+    res.status(401).json({ error: 'Invalid or expired admin session.' });
+  }
+}
 
 function reconstructParsedResume(
   record: { fileName: string; fileType: 'pdf' | 'docx'; fileSizeBytes: number; metrics: ParsedResume['metrics'] },
@@ -85,7 +138,7 @@ function reconstructParsedResume(
   };
 }
 
-// Health check & runtime mode
+// Health check & runtime mode (never leaks credentials)
 app.get('/api/health', (_req, res) => {
   const supabaseReady = isSupabaseConfigured();
   const payload: BackendHealthStatus = {
@@ -93,26 +146,121 @@ app.get('/api/health', (_req, res) => {
     supabaseConfigured: supabaseReady,
     storageMode: supabaseReady ? 'supabase' : 'local_preview',
     aiProvider: getConfiguredAiProvider(),
+    emailConfigured: isContactEmailConfigured(),
+    adminAuthConfigured: isAdminEnvConfigured() || supabaseReady,
     maxUploadSizeMb: 10,
     supportedFormats: ['PDF', 'DOCX'],
   };
   res.json(payload);
 });
 
-// Upload & Parse Resume (Validates format, size, magic bytes, readability BEFORE returning)
-app.post('/api/resumes/upload', upload.single('resume'), async (req, res) => {
+// Verify current authenticated session & role
+app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
+  const auth = req.auth!;
+  res.json({
+    user: {
+      id: auth.userId,
+      fullName: auth.fullName,
+      email: auth.email,
+      emailVerified: true,
+      role: auth.role,
+      authMode: auth.authMode,
+      createdAt: new Date().toISOString(),
+    },
+  });
+});
+
+// Secure Admin Login (server-verified credentials, HMAC-signed session token)
+app.post('/api/admin/login', (req, res) => {
+  const parsed = adminLoginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid login details.' });
+    return;
+  }
+
+  if (!isAdminEnvConfigured()) {
+    res.status(503).json({
+      error:
+        'Admin login is not configured on the server yet. Set ADMIN_EMAIL and ADMIN_PASSWORD (8+ characters) in your backend environment, or sign in with a Supabase account promoted to role = "admin".',
+    });
+    return;
+  }
+
+  if (!verifyAdminEnvCredentials(parsed.data.email, parsed.data.password)) {
+    res.status(401).json({ error: 'Invalid admin email or password.' });
+    return;
+  }
+
+  const token = issueAdminToken(parsed.data.email);
+  res.json({
+    token,
+    admin: {
+      id: 'admin',
+      fullName: 'Administrator',
+      email: parsed.data.email.trim().toLowerCase(),
+      emailVerified: true,
+      role: 'admin',
+      authMode: 'admin_env',
+      createdAt: new Date().toISOString(),
+    },
+  });
+});
+
+// Admin-only full analysis history across all users
+app.get('/api/admin/analyses', requireAdmin, async (_req, res) => {
+  try {
+    const result = await listAllAnalysesForAdmin();
+    res.json(result);
+  } catch (err) {
+    console.error('[admin list analyses error]', err);
+    res.status(500).json({ error: 'Unable to load full analysis history.' });
+  }
+});
+
+// Admin-only single analysis lookup
+app.get('/api/admin/analyses/:id', requireAdmin, async (req, res) => {
+  try {
+    const analysis = await getAnyAnalysisByIdForAdmin(String(req.params.id));
+    if (!analysis) {
+      res.status(404).json({ error: 'Analysis report not found.' });
+      return;
+    }
+    res.json({ analysis });
+  } catch (err) {
+    console.error('[admin get analysis error]', err);
+    res.status(500).json({ error: 'Unable to load analysis report.' });
+  }
+});
+
+// Admin-only delete analysis
+app.delete('/api/admin/analyses/:id', requireAdmin, async (req, res) => {
+  try {
+    const deleted = await deleteAnyAnalysisForAdmin(String(req.params.id));
+    if (!deleted) {
+      res.status(404).json({ error: 'Analysis not found or already deleted.' });
+      return;
+    }
+    res.json({ deleted: true });
+  } catch (err) {
+    console.error('[admin delete analysis error]', err);
+    res.status(500).json({ error: 'Unable to delete analysis.' });
+  }
+});
+
+// Upload & Parse Resume (LOGIN REQUIRED)
+app.post('/api/resumes/upload', requireAuth, upload.single('resume'), async (req: AuthedRequest, res) => {
   try {
     if (!req.file) {
       res.status(400).json({ error: 'No resume file provided. Please select a PDF or DOCX file.' });
       return;
     }
 
-    const auth = await verifyBearerToken(req.headers.authorization);
+    const auth = req.auth!;
     const parsed = await parseResumeBuffer(req.file.buffer, req.file.originalname, req.file.mimetype);
 
     const record = await saveUploadedResume({
       userId: auth.userId,
-      isGuest: auth.isGuest,
+      isGuest: false,
       buffer: req.file.buffer,
       fileName: req.file.originalname,
       mimeType: req.file.mimetype,
@@ -121,7 +269,7 @@ app.post('/api/resumes/upload', upload.single('resume'), async (req, res) => {
 
     res.status(201).json({
       resume: record,
-      message: 'Resume uploaded, parsed, and verified as readable.',
+      message: 'Your resume was uploaded and read successfully.',
     });
   } catch (err) {
     if (err instanceof ResumeParseError) {
@@ -137,12 +285,12 @@ app.post('/api/resumes/upload', upload.single('resume'), async (req, res) => {
       return;
     }
     console.error('[upload error]', err);
-    res.status(500).json({ error: 'Unexpected server error while processing your resume.' });
+    res.status(500).json({ error: 'Something went wrong while reading your resume. Please try again.' });
   }
 });
 
-// Run Evaluation (SSE stream reporting REAL backend processing stages!)
-app.post('/api/analyses/stream', async (req, res) => {
+// Run Evaluation (LOGIN REQUIRED, SSE stream reporting real stages)
+app.post('/api/analyses/stream', requireAuth, async (req: AuthedRequest, res) => {
   const parsedBody = analyzeRequestSchema.safeParse(req.body);
   if (!parsedBody.success) {
     res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Invalid analysis request.' });
@@ -151,12 +299,12 @@ app.post('/api/analyses/stream', async (req, res) => {
 
   const { resumeId, evaluationType, jobDescription } = parsedBody.data;
   if (evaluationType === 'job_specific' && !jobDescription) {
-    res.status(400).json({ error: 'Job description details are required for Job-Specific evaluation.' });
+    res.status(400).json({ error: 'Please provide job description details for a job match check.' });
     return;
   }
 
-  const auth = await verifyBearerToken(req.headers.authorization);
-  const stored = await getResumeWithText(resumeId, auth.userId, auth.isGuest);
+  const auth = req.auth!;
+  const stored = await getResumeWithText(resumeId, auth.userId, false);
   if (!stored) {
     res.status(404).json({ error: 'Uploaded resume not found or you do not have access to it.' });
     return;
@@ -174,32 +322,31 @@ app.post('/api/analyses/stream', async (req, res) => {
   try {
     const parsedResume = reconstructParsedResume(stored.record, stored.extractedText);
 
-    sendEvent('stage', { stage: 'read', label: 'Reading Resume', status: 'done', detail: `${parsedResume.metrics.wordCount} words loaded`, progress: 18 });
-    sendEvent('stage', { stage: 'extract', label: 'Extracting Resume Information', status: 'done', detail: `${parsedResume.metrics.fileType.toUpperCase()} verified (${parsedResume.metrics.extractionQuality} quality)`, progress: 32 });
-    sendEvent('stage', { stage: 'sections', label: 'Identifying Resume Sections', status: 'active', progress: 42 });
+    sendEvent('stage', { stage: 'read', label: 'Reading your resume', status: 'done', detail: `${parsedResume.metrics.wordCount} words found`, progress: 18 });
+    sendEvent('stage', { stage: 'extract', label: 'Checking text clarity', status: 'done', detail: `${parsedResume.metrics.fileType.toUpperCase()} file read clearly`, progress: 32 });
+    sendEvent('stage', { stage: 'sections', label: 'Finding resume sections', status: 'active', progress: 42 });
 
-    // Execute real General ATS Evaluation Engine (100 pts)
     const { result: generalEvaluation, aiMode: genAiMode } = await runGeneralAtsEvaluation(parsedResume);
 
     sendEvent('stage', {
       stage: 'sections',
-      label: 'Identifying Resume Sections',
+      label: 'Finding resume sections',
       status: 'done',
-      detail: `${generalEvaluation.sections.detected.length} sections identified`,
+      detail: `${generalEvaluation.sections.detected.length} sections found`,
       progress: 50,
     });
     sendEvent('stage', {
       stage: 'skills',
-      label: 'Analyzing Technical Skills',
+      label: 'Reviewing your skills',
       status: 'done',
-      detail: `${generalEvaluation.resumeKeywords.length} technical terms detected`,
+      detail: `${generalEvaluation.resumeKeywords.length} skills spotted`,
       progress: 60,
     });
     sendEvent('stage', {
       stage: 'formatting',
-      label: 'Checking Formatting',
+      label: 'Checking layout and formatting',
       status: 'done',
-      detail: `Tables: ${parsedResume.metrics.hasTables ? 'Yes' : 'No'}, Bullets: ${parsedResume.metrics.bulletStylesUsed.length} style(s)`,
+      detail: parsedResume.metrics.hasTables ? 'Table layout found' : 'Clean layout',
       progress: 68,
     });
 
@@ -207,25 +354,39 @@ app.post('/api/analyses/stream', async (req, res) => {
     let finalAiMode = genAiMode;
 
     if (evaluationType === 'job_specific' && jobDescription) {
-      sendEvent('stage', { stage: 'jd', label: 'Comparing Job Requirements', status: 'active', progress: 76 });
+      sendEvent('stage', { stage: 'jd', label: 'Comparing with the job description', status: 'active', progress: 76 });
       const jdRun = await runJobMatchEvaluation(parsedResume, jobDescription);
       jobMatchEvaluation = jdRun.result;
       if (jdRun.aiMode !== 'deterministic') finalAiMode = jdRun.aiMode;
       sendEvent('stage', {
         stage: 'jd',
-        label: 'Comparing Job Requirements',
+        label: 'Comparing with the job description',
         status: 'done',
-        detail: `${jobMatchEvaluation.keywordAnalysis.matched.length} matched, ${jobMatchEvaluation.keywordAnalysis.missing.length} missing keywords`,
+        detail: `${jobMatchEvaluation.keywordAnalysis.matched.length} matching, ${jobMatchEvaluation.keywordAnalysis.missing.length} missing`,
         progress: 86,
       });
     }
 
-    sendEvent('stage', { stage: 'score', label: 'Calculating ATS Score', status: 'done', detail: `General: ${generalEvaluation.score}/100${jobMatchEvaluation ? ` | Job Match: ${jobMatchEvaluation.score}/100` : ''}`, progress: 92 });
-    sendEvent('stage', { stage: 'suggestions', label: 'Generating Recommendations', status: 'done', detail: `${(jobMatchEvaluation?.suggestions ?? generalEvaluation.suggestions).length} actionable suggestions ready`, progress: 97 });
+    sendEvent('stage', {
+      stage: 'score',
+      label: 'Calculating your score',
+      status: 'done',
+      detail: `General: ${generalEvaluation.score}/100${jobMatchEvaluation ? ` | Job Match: ${jobMatchEvaluation.score}/100` : ''}`,
+      progress: 92,
+    });
+    sendEvent('stage', {
+      stage: 'suggestions',
+      label: 'Preparing personalized tips',
+      status: 'done',
+      detail: `${(jobMatchEvaluation?.suggestions ?? generalEvaluation.suggestions).length} tips ready`,
+      progress: 97,
+    });
 
     const record: FullAnalysisRecord = {
       id: crypto.randomUUID(),
       userId: auth.userId,
+      userName: auth.fullName,
+      userEmail: auth.email,
       resumeId: stored.record.id,
       jobDescriptionId: null,
       fileName: stored.record.fileName,
@@ -243,33 +404,37 @@ app.post('/api/analyses/stream', async (req, res) => {
       createdAt: new Date().toISOString(),
     };
 
-    const saved = await saveAnalysisRecord(record, auth.isGuest, jobDescription || null);
+    const saved = await saveAnalysisRecord(record, false, jobDescription || null);
     sendEvent('complete', { analysis: saved });
     res.end();
   } catch (err) {
     console.error('[analysis stream error]', err);
-    sendEvent('error', { error: err instanceof Error ? err.message : 'Analysis failed unexpectedly.' });
+    sendEvent('error', { error: err instanceof Error ? err.message : 'Something went wrong during the check.' });
     res.end();
   }
 });
 
-// List user's analyses
-app.get('/api/analyses', async (req, res) => {
+// List logged-in user's own analyses ONLY
+app.get('/api/analyses', requireAuth, async (req: AuthedRequest, res) => {
   try {
-    const auth = await verifyBearerToken(req.headers.authorization);
-    const analyses = await listUserAnalyses(auth.userId, auth.isGuest);
+    const auth = req.auth!;
+    const analyses = await listUserAnalyses(auth.userId, false);
     res.json({ analyses });
   } catch (err) {
     console.error('[list analyses error]', err);
-    res.status(500).json({ error: 'Unable to load analysis history.' });
+    res.status(500).json({ error: 'Unable to load your analysis history.' });
   }
 });
 
-// Fetch single analysis
-app.get('/api/analyses/:id', async (req, res) => {
+// Fetch single analysis (own analysis, or any analysis if verified admin)
+app.get('/api/analyses/:id', requireAuth, async (req: AuthedRequest, res) => {
   try {
-    const auth = await verifyBearerToken(req.headers.authorization);
-    const analysis = await getUserAnalysisById(req.params.id, auth.userId, auth.isGuest);
+    const auth = req.auth!;
+    const id = String(req.params.id);
+    const analysis =
+      auth.role === 'admin'
+        ? await getAnyAnalysisByIdForAdmin(id)
+        : await getUserAnalysisById(id, auth.userId, false);
     if (!analysis) {
       res.status(404).json({ error: 'Analysis report not found.' });
       return;
@@ -281,11 +446,15 @@ app.get('/api/analyses/:id', async (req, res) => {
   }
 });
 
-// Delete single analysis
-app.delete('/api/analyses/:id', async (req, res) => {
+// Delete single analysis (own analysis, or any analysis if verified admin)
+app.delete('/api/analyses/:id', requireAuth, async (req: AuthedRequest, res) => {
   try {
-    const auth = await verifyBearerToken(req.headers.authorization);
-    const deleted = await deleteUserAnalysis(req.params.id, auth.userId, auth.isGuest);
+    const auth = req.auth!;
+    const id = String(req.params.id);
+    const deleted =
+      auth.role === 'admin'
+        ? await deleteAnyAnalysisForAdmin(id)
+        : await deleteUserAnalysis(id, auth.userId, false);
     if (!deleted) {
       res.status(404).json({ error: 'Analysis not found or already deleted.' });
       return;
@@ -297,11 +466,11 @@ app.delete('/api/analyses/:id', async (req, res) => {
   }
 });
 
-// List user's uploaded resumes
-app.get('/api/resumes', async (req, res) => {
+// List logged-in user's own uploaded resumes
+app.get('/api/resumes', requireAuth, async (req: AuthedRequest, res) => {
   try {
-    const auth = await verifyBearerToken(req.headers.authorization);
-    const resumes = await listUserResumes(auth.userId, auth.isGuest);
+    const auth = req.auth!;
+    const resumes = await listUserResumes(auth.userId, false);
     res.json({ resumes });
   } catch (err) {
     console.error('[list resumes error]', err);
@@ -309,11 +478,11 @@ app.get('/api/resumes', async (req, res) => {
   }
 });
 
-// Delete a resume and associated analyses
-app.delete('/api/resumes/:id', async (req, res) => {
+// Delete a resume belonging to the logged-in user
+app.delete('/api/resumes/:id', requireAuth, async (req: AuthedRequest, res) => {
   try {
-    const auth = await verifyBearerToken(req.headers.authorization);
-    const deleted = await deleteUserResume(req.params.id, auth.userId, auth.isGuest);
+    const auth = req.auth!;
+    const deleted = await deleteUserResume(String(req.params.id), auth.userId, false);
     if (!deleted) {
       res.status(404).json({ error: 'Resume not found or already deleted.' });
       return;
@@ -325,11 +494,11 @@ app.delete('/api/resumes/:id', async (req, res) => {
   }
 });
 
-// Delete all current user data (privacy control)
-app.delete('/api/account/data', async (req, res) => {
+// Delete all logged-in user's stored data (privacy control)
+app.delete('/api/account/data', requireAuth, async (req: AuthedRequest, res) => {
   try {
-    const auth = await verifyBearerToken(req.headers.authorization);
-    await deleteAllUserData(auth.userId, auth.isGuest);
+    const auth = req.auth!;
+    await deleteAllUserData(auth.userId, false);
     res.json({ cleared: true });
   } catch (err) {
     console.error('[clear data error]', err);
@@ -337,7 +506,7 @@ app.delete('/api/account/data', async (req, res) => {
   }
 });
 
-// Contact form endpoint
+// Contact form endpoint — saves to DB AND emails directly via configured provider
 app.post('/api/contact', async (req, res) => {
   const parsed = contactSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -346,10 +515,18 @@ app.post('/api/contact', async (req, res) => {
   }
   try {
     const saved = await saveContactMessage(parsed.data);
-    res.status(201).json({ id: saved.id, message: 'Thank you for reaching out. Your message has been received.' });
+    const emailResult = await sendContactEmail(parsed.data);
+
+    res.status(201).json({
+      id: saved.id,
+      emailDelivered: emailResult.delivered,
+      message: emailResult.delivered
+        ? 'Thank you for reaching out! Your message has been sent to our email.'
+        : emailResult.warning || 'Thank you for reaching out! Your message has been received.',
+    });
   } catch (err) {
     console.error('[contact error]', err);
-    res.status(500).json({ error: 'Unable to submit message right now.' });
+    res.status(500).json({ error: 'Unable to submit your message right now. Please try again.' });
   }
 });
 
@@ -361,4 +538,6 @@ app.listen(PORT, () => {
   console.log(`ATS Resume Analyzer API listening on http://localhost:${PORT}`);
   console.log(`Storage mode: ${isSupabaseConfigured() ? 'Supabase' : 'Local Preview Fallback'}`);
   console.log(`AI provider: ${getConfiguredAiProvider()}`);
+  console.log(`Email delivery: ${isContactEmailConfigured() ? 'Configured (Resend)' : 'Not configured'}`);
+  console.log(`Admin login: ${isAdminEnvConfigured() ? 'Configured via env' : 'Supabase role-based only'}`);
 });

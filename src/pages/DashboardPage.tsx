@@ -25,7 +25,7 @@ import { generateAtsPdfReport } from '@/lib/pdfReport';
 import { useAuth } from '@/context/AuthContext';
 
 export function DashboardPage() {
-  const { user, supabaseEnabled } = useAuth();
+  const { user } = useAuth();
   const [analyses, setAnalyses] = useState<FullAnalysisRecord[]>([]);
   const [resumes, setResumes] = useState<UploadedResumeRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,25 +83,13 @@ export function DashboardPage() {
             {user ? `Welcome, ${user.fullName}` : 'Your Dashboard'}
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Track uploaded resumes, independent ATS scores, and downloadable evaluation reports.
+            Track your uploaded resumes, scores, and downloadable reports in one place.
           </p>
         </div>
         <Link to="/analyze" className="btn-primary">
           <Upload className="h-4 w-4" /> Analyze New Resume
         </Link>
       </div>
-
-      {!user && (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-200 bg-brand-50/70 px-5 py-3.5 text-sm text-brand-900 dark:border-brand-900 dark:bg-brand-950/30 dark:text-brand-200">
-          <span>
-            You are viewing your guest session. Sign in to keep reports tied to your account
-            {!supabaseEnabled ? ' (Local Preview Mode active until Supabase keys are configured).' : '.'}
-          </span>
-          <Link to="/auth" className="font-semibold underline">
-            Login / Sign Up →
-          </Link>
-        </div>
-      )}
 
       {loading ? (
         <div className="flex min-h-[40vh] items-center justify-center">
@@ -159,7 +147,7 @@ export function DashboardPage() {
                     <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} />
                     <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} />
                     <Tooltip contentStyle={{ borderRadius: '10px', fontSize: '12px' }} />
-                    <Line type="monotone" dataKey="general" name="General ATS" stroke="#4f46e5" strokeWidth={2.5} dot={{ r: 4 }} />
+                    <Line type="monotone" dataKey="general" name="General ATS" stroke="#2563eb" strokeWidth={2.5} dot={{ r: 4 }} />
                     <Line type="monotone" dataKey="jobMatch" name="Job Match" stroke="#059669" strokeWidth={2.5} dot={{ r: 4 }} connectNulls />
                   </LineChart>
                 </ResponsiveContainer>

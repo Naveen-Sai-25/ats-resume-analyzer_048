@@ -277,7 +277,7 @@ export interface GeneralEvaluationResult {
   weaknesses: ImprovementIssue[];
   missingInfo: MissingInfoItem[];
   suggestions: RewriteSuggestion[];
-  disclaimer: string;
+  disclaimer?: string;
 }
 
 export interface JobMatchEvaluationResult {
@@ -295,7 +295,7 @@ export interface JobMatchEvaluationResult {
   strengths: StrengthItem[];
   weaknesses: ImprovementIssue[];
   suggestions: RewriteSuggestion[];
-  disclaimer: string;
+  disclaimer?: string;
 }
 
 export interface JobDescriptionInput {
@@ -325,6 +325,8 @@ export interface UploadedResumeRecord {
 export interface FullAnalysisRecord {
   id: string;
   userId: string;
+  userName?: string | null;
+  userEmail?: string | null;
   resumeId: string;
   jobDescriptionId: string | null;
   fileName: string;
@@ -356,8 +358,17 @@ export interface UserProfile {
   fullName: string;
   email: string;
   emailVerified: boolean;
-  authMode: 'supabase' | 'local_preview';
+  role: 'user' | 'admin';
+  authMode: 'supabase' | 'local_preview' | 'admin_env';
   createdAt: string;
+}
+
+export interface AdminDashboardStats {
+  totalAnalyses: number;
+  uniqueUsers: number;
+  jobSpecificCount: number;
+  avgGeneralScore: number;
+  avgJobMatchScore: number | null;
 }
 
 export interface BackendHealthStatus {
@@ -365,6 +376,8 @@ export interface BackendHealthStatus {
   supabaseConfigured: boolean;
   storageMode: 'supabase' | 'local_preview';
   aiProvider: 'gemini' | 'openai' | 'deterministic';
+  emailConfigured: boolean;
+  adminAuthConfigured: boolean;
   maxUploadSizeMb: number;
   supportedFormats: string[];
 }
@@ -377,7 +390,7 @@ export const SCORE_BANDS: { min: number; max: number; band: ScoreBand }[] = [
       label: 'Excellent',
       range: '90–100',
       color: 'emerald',
-      description: 'Highly ATS-compatible with strong structure, clarity, and evidence-backed content.',
+      description: 'Your resume is clear, well-organized, and ready to impress recruiters.',
     },
   },
   {
@@ -387,7 +400,7 @@ export const SCORE_BANDS: { min: number; max: number; band: ScoreBand }[] = [
       label: 'Very Good',
       range: '80–89',
       color: 'teal',
-      description: 'Well-structured and competitive with only minor optimization opportunities.',
+      description: 'Strong resume overall, with just a few small tweaks left to polish.',
     },
   },
   {
@@ -397,7 +410,7 @@ export const SCORE_BANDS: { min: number; max: number; band: ScoreBand }[] = [
       label: 'Good',
       range: '70–79',
       color: 'indigo',
-      description: 'Solid foundation, though several targeted improvements can noticeably strengthen ATS compatibility.',
+      description: 'A solid start—a few focused updates will make your resume stand out more.',
     },
   },
   {
@@ -407,7 +420,7 @@ export const SCORE_BANDS: { min: number; max: number; band: ScoreBand }[] = [
       label: 'Needs Improvement',
       range: '60–69',
       color: 'amber',
-      description: 'Key structural, keyword, or description gaps may limit parsing quality or shortlisting relevance.',
+      description: 'A few missing details or unclear sections could hold your resume back.',
     },
   },
   {
@@ -417,7 +430,7 @@ export const SCORE_BANDS: { min: number; max: number; band: ScoreBand }[] = [
       label: 'Requires Significant Improvement',
       range: 'Below 60',
       color: 'rose',
-      description: 'Major gaps in readability, sections, evidence, or job alignment need focused revision.',
+      description: 'Several important sections and details need work before you apply.',
     },
   },
 ];

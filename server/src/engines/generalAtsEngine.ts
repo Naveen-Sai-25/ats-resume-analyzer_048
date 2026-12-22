@@ -464,18 +464,18 @@ export async function runGeneralAtsEvaluation(
 
   // Assemble all 12 categories (Total max = 100 points)
   const categories: CategoryScore[] = [
-    buildCategory('cat-a', 'A', 'Resume Parsing & Readability', 15, parseCriteria, 'Evaluates text extraction fidelity, contact parsability, and image/encoding traps.'),
-    buildCategory('cat-b', 'B', 'Resume Formatting & Structure', 10, formatCriteria, 'Checks typography, bullet consistency, single-column flow, spacing, and length.'),
-    buildCategory('cat-c', 'C', 'Section Headings', 5, headingCriteria, 'Verifies presence of standard and equivalent section heading names.'),
-    buildCategory('cat-d', 'D', 'Contact Information', 5, contactCriteria, 'Checks contact details and URL format validity (not live HTTP link availability).'),
-    buildCategory('cat-e', 'E', 'Professional Summary', 10, summaryCriteria, 'Assesses clarity, technical focus, career direction, and absence of clichés.'),
-    buildCategory('cat-f', 'F', 'Technical Skills', 10, skillsCriteria, 'Measures breadth, technical diversity, terminology, and categorization.'),
-    buildCategory('cat-g', 'G', 'Education', 5, eduCriteria, 'Checks degree, specialization, institution, graduation year, and academic score.'),
-    buildCategory('cat-h', 'H', 'Internship & Work Experience', 10, expCriteria, isFresherProfile ? 'Evaluated using fresher-friendly project evidence (no auto-penalty).' : 'Checks role metadata, responsibilities, technologies, and measurable impact.'),
-    buildCategory('cat-i', 'I', 'Projects', 10, projectCriteria, 'Evaluates project clarity, tech stack, implementation outcomes, and repo links.'),
-    buildCategory('cat-j', 'J', 'Certifications & Achievements', 5, certCriteria, 'Looks for issuing organization, dates, and relevant technical/academic honors.'),
-    buildCategory('cat-k', 'K', 'Grammar & Consistency', 5, grammarCriteria, 'Checks spelling, date consistency, tense, and capitalization polish.'),
-    buildCategory('cat-l', 'L', 'Overall Professional Quality', 10, qualityCriteria, 'Assesses duplication, action verbs, quantification, relevance, and organization.'),
+    buildCategory('cat-a', 'A', 'Resume Parsing & Readability', 15, parseCriteria, 'Checks how clearly your text and contact details can be read from the file.'),
+    buildCategory('cat-b', 'B', 'Resume Formatting & Structure', 10, formatCriteria, 'Looks at fonts, bullet points, page length, spacing, and overall layout.'),
+    buildCategory('cat-c', 'C', 'Section Headings', 5, headingCriteria, 'Checks that your resume uses clear, easy-to-spot section titles.'),
+    buildCategory('cat-d', 'D', 'Contact Information', 5, contactCriteria, 'Checks that your name, email, phone number, and profile links are formatted properly.'),
+    buildCategory('cat-e', 'E', 'Professional Summary', 10, summaryCriteria, 'Checks whether your summary clearly introduces who you are, what you know, and what role you want.'),
+    buildCategory('cat-f', 'F', 'Technical Skills', 10, skillsCriteria, 'Looks at the range of skills you list and whether they are grouped neatly.'),
+    buildCategory('cat-g', 'G', 'Education', 5, eduCriteria, 'Checks for your degree, field of study, school name, graduation year, and grades.'),
+    buildCategory('cat-h', 'H', 'Internship & Work Experience', 10, expCriteria, isFresherProfile ? 'Reviewed fairly using your academic projects since you are starting out.' : 'Looks at your job titles, timelines, daily work, tools used, and results.'),
+    buildCategory('cat-i', 'I', 'Projects', 10, projectCriteria, 'Checks how clearly you explain what you built, which tools you used, and what came out of it.'),
+    buildCategory('cat-j', 'J', 'Certifications & Achievements', 5, certCriteria, 'Looks for courses, certificates, awards, and competitions that back up your skills.'),
+    buildCategory('cat-k', 'K', 'Grammar & Consistency', 5, grammarCriteria, 'Checks spelling, date style, verb tense, and consistent capitalization.'),
+    buildCategory('cat-l', 'L', 'Overall Professional Quality', 10, qualityCriteria, 'Looks at repetition, strong action words, real numbers, and logical flow.'),
   ];
 
   const rawPoints = round2(categories.reduce((sum, c) => sum + c.obtainedPoints, 0));
@@ -496,10 +496,10 @@ export async function runGeneralAtsEvaluation(
   }
   if (foundSkills.length >= 6 && strengths.length < 8) {
     strengths.push({
-      title: `Strong Technical Vocabulary (${foundSkills.length} terms)`,
+      title: `Good mix of skills (${foundSkills.length} found)`,
       category: 'Technical Skills',
-      evidence: `Detected: ${foundSkills.slice(0, 8).map((s) => s.entry.canonical).join(', ')}`,
-      explanation: 'Clear use of industry-standard technical terms improves ATS skill extraction.',
+      evidence: `Found: ${foundSkills.slice(0, 8).map((s) => s.entry.canonical).join(', ')}`,
+      explanation: 'Listing clear, familiar skill names makes it easy for both hiring managers and screening tools to spot what you know.',
     });
   }
 
@@ -593,8 +593,6 @@ export async function runGeneralAtsEvaluation(
       }),
       missingInfo,
       suggestions,
-      disclaimer:
-        'This General ATS Score is an independent compatibility estimate based on our transparent 100-point rubric—not an official score from any specific employer’s ATS software. Evaluation bands are platform-defined.',
     },
   };
 }

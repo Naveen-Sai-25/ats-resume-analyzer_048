@@ -54,7 +54,7 @@ function priorityBadge(priority: 'High' | 'Medium' | 'Low') {
 
 function barColor(pct: number): string {
   if (pct >= 85) return '#10b981';
-  if (pct >= 70) return '#4f46e5';
+  if (pct >= 70) return '#2563eb';
   if (pct >= 50) return '#f59e0b';
   return '#f43f5e';
 }
@@ -211,7 +211,7 @@ export function ResultsPage() {
   const combinedSuggestions = jd?.suggestions?.length ? jd.suggestions : gen.suggestions;
 
   const pieData = [
-    { name: 'Obtained', value: gen.rawPoints, color: '#4f46e5' },
+    { name: 'Obtained', value: gen.rawPoints, color: '#2563eb' },
     { name: 'Remaining', value: Math.max(0, 100 - gen.rawPoints), color: '#e2e8f0' },
   ];
 
@@ -245,7 +245,7 @@ export function ResultsPage() {
             <span>· ~{analysis.parsedMetrics.pageCount ?? 1} page(s)</span>
             <span>· {new Date(analysis.createdAt).toLocaleString()}</span>
             <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              {analysis.aiMode === 'deterministic' ? 'Rule-Based Suggestions' : `AI: ${analysis.aiMode}`}
+              {analysis.aiMode === 'deterministic' ? 'Built-in Tips' : `AI Tips (${analysis.aiMode})`}
             </span>
           </div>
         </div>
@@ -257,49 +257,41 @@ export function ResultsPage() {
             className="btn-primary"
           >
             <Download className="h-4 w-4" />
-            Download Detailed ATS Report
+            Download PDF Report
           </button>
           <Link to="/analyze" className="btn-secondary">
-            New Analysis
+            Check Another Resume
           </Link>
         </div>
       </div>
 
-      {/* Main Independent Score Cards */}
+      {/* Main Score Cards */}
       <div className={`grid gap-5 ${jd ? 'lg:grid-cols-2' : 'max-w-3xl'}`}>
         <ScoreRing
           title="GENERAL ATS SCORE"
-          subtitle={`Raw total: ${gen.rawPoints} / 100 points across 12 categories`}
+          subtitle={`Total score: ${gen.rawPoints} out of 100 points`}
           score={gen.score}
           band={gen.scoreBand}
           accent="indigo"
-          footerNote="Platform-defined compatibility band — not an official employer ATS cutoff."
         />
         {jd && (
           <ScoreRing
             title="JOB MATCH SCORE"
-            subtitle={`${jd.jobTitle}${jd.companyName ? ` @ ${jd.companyName}` : ''}`}
+            subtitle={`${jd.jobTitle}${jd.companyName ? ` at ${jd.companyName}` : ''}`}
             score={jd.score}
             band={jd.scoreBand}
             accent="emerald"
-            footerNote={`Raw weighted score: ${jd.rawPoints} / ${jd.rawMaxPoints} (normalized to 100). Kept separate from General ATS Score.`}
           />
         )}
       </div>
 
-      {/* Fresher & Transparency Notes */}
-      <div className="mt-5 space-y-2.5">
-        {gen.fresherNote && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 text-xs text-teal-900 dark:border-teal-900 dark:bg-teal-950/30 dark:text-teal-200">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
-            <span>{gen.fresherNote}</span>
-          </div>
-        )}
-        <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-100/70 px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-          <span>{gen.disclaimer}</span>
+      {/* Fresher Note */}
+      {gen.fresherNote && (
+        <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 text-xs text-teal-900 dark:border-teal-900 dark:bg-teal-950/30 dark:text-teal-200">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
+          <span>{gen.fresherNote}</span>
         </div>
-      </div>
+      )}
 
       {/* Tabs */}
       <div className="mt-7 flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
@@ -857,9 +849,8 @@ export function ResultsPage() {
       {activeTab === 'suggestions' && (
         <div className="mt-6 space-y-4">
           <div className="rounded-xl border border-brand-200 bg-brand-50/70 px-4 py-3 text-xs text-brand-900 dark:border-brand-900 dark:bg-brand-950/30 dark:text-brand-200">
-            <strong>Strict Fact-Preservation Policy:</strong> Suggestions never fabricate skills, certifications,
-            internships, job history, metrics, or project outcomes. Bracketed placeholders show where to insert
-            your own real verified information.
+            <strong>Honest Suggestions Only:</strong> Every tip is based strictly on what is already in your resume.
+            We never invent skills, certificates, jobs, or numbers—placeholders show where you can add your own real details.
           </div>
 
           {combinedSuggestions.length > 0 ? (
@@ -870,7 +861,7 @@ export function ResultsPage() {
                     {sug.section}
                   </span>
                   <span className="text-[11px] font-medium uppercase text-slate-400">
-                    {sug.source === 'ai_enhanced' ? 'AI-Enhanced (Verified Grounding)' : 'Evidence-Based Rule'}
+                    {sug.source === 'ai_enhanced' ? 'AI Suggestion' : 'Built-in Tip'}
                   </span>
                 </div>
 

@@ -1,4 +1,5 @@
 import type {
+  AdminDashboardStats,
   AnalysisStageEvent,
   BackendHealthStatus,
   EvaluationType,
@@ -7,6 +8,7 @@ import type {
   UploadedResumeRecord,
 } from '@shared/types';
 import { supabase } from './supabase';
+import { ADMIN_TOKEN_KEY } from '@/context/AuthContext';
 
 const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api';
 
@@ -26,18 +28,12 @@ function normalizeApiBase(raw: string): string {
 
 const API_BASE = normalizeApiBase(RAW_API_BASE);
 const LOCAL_USER_KEY = 'ats_local_preview_user';
-const GUEST_SESSION_KEY = 'ats_guest_session_id';
-
-function getOrCreateGuestId(): string {
-  let id = localStorage.getItem(GUEST_SESSION_KEY);
-  if (!id) {
-    id = `guest_${crypto.randomUUID().slice(0, 12)}`;
-    localStorage.setItem(GUEST_SESSION_KEY, id);
-  }
-  return id;
-}
 
 export async function getAuthHeader(): Promise<string> {
+  const adminToken = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+  if (adminToken) {
+    return `Bearer ${adminToken}`;
+  }
   if (supabase) {
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
@@ -52,7 +48,34 @@ export async function getAuthHeader(): Promise<string> {
   } catch {
     // ignore
   }
-  return `Guest ${getOrCreateGuestId()}`;
+  throw new Error('Please log in to continue.');
+}
+
+export async function listAdminAnalyses(): Promise<{
+  analyses: FullAnalysisRecord[];
+  stats: AdminDashboardStats;
+}> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/admin/analyses`, {
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Unable to load admin analysis history.');
+  }
+  return res.json() as Promise<{ analyses: FullAnalysisRecord[]; stats: AdminDashboardStats }>;
+}
+
+export async function deleteAdminAnalysis(id: string): Promise<void> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/admin/analyses/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Unable to delete analysis.');
+  }
 }
 
 export async function fetchHealth(): Promise<BackendHealthStatus> {
