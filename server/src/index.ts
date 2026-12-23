@@ -48,13 +48,38 @@ interface AuthedRequest extends Request {
   auth?: AuthIdentity;
 }
 
+const allowedOrigins = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((s) => s.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    // Allow non-browser requests (curl, health probes, server-to-server)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.length === 0) return callback(null, true);
+    const normalized = origin.replace(/\/+$/, '');
+    const matched = allowedOrigins.some((allowed) => {
+      if (allowed === normalized) return true;
+      // Support wildcard subdomain entries like https://*.vercel.app
+      if (allowed.includes('*.')) {
+        const pattern = '^' + allowed.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-zA-Z0-9-]+') + '$';
+        return new RegExp(pattern).test(normalized);
+      }
+      return false;
+    });
+    if (matched) return callback(null, true);
+    console.warn(`[cors] Blocked origin: ${origin} (allowed: ${allowedOrigins.join(', ')})`);
+    return callback(null, false);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(
-  cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()) : true,
-    credentials: true,
-  })
-);
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '2mb' }));
 
 const upload = multer({
