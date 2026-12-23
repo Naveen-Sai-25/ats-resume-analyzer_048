@@ -63,7 +63,6 @@ interface AuthContextValue {
   clearPasswordRecovery: () => void;
   signUp: (params: { fullName: string; email: string; password: string }) => Promise<{ message: string }>;
   signIn: (params: { fullName?: string; email: string; password: string }) => Promise<void>;
-  signInWithGoogle: (redirectPath?: string) => Promise<void>;
   signInAsAdmin: (params: { email: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ message: string }>;
@@ -290,22 +289,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(profile);
   };
 
-  const signInWithGoogle: AuthContextValue['signInWithGoogle'] = async (redirectPath = '/') => {
-    if (!supabase) {
-      throw new Error('Google sign-in requires Supabase Auth to be configured.');
-    }
-    sessionStorage.removeItem(ADMIN_TOKEN_KEY);
-    sessionStorage.removeItem(ADMIN_PROFILE_KEY);
-    const safePath = redirectPath.startsWith('/') ? redirectPath : '/';
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: `${window.location.origin}${safePath}`,
-      },
-    });
-    if (error) throw new Error(error.message);
-  };
-
   const signInAsAdmin: AuthContextValue['signInAsAdmin'] = async ({ email, password }) => {
     const resp = await fetch(`${API_BASE}/admin/login`, {
       method: 'POST',
@@ -414,7 +397,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         clearPasswordRecovery: () => setIsPasswordRecovery(false),
         signUp,
         signIn,
-        signInWithGoogle,
         signInAsAdmin,
         signOut,
         resetPassword,

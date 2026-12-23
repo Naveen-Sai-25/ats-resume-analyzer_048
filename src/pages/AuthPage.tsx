@@ -25,29 +25,6 @@ interface FieldErrors {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function GoogleIcon() {
-  return (
-    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.88Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.01c-1.08.72-2.45 1.15-4.05 1.15-3.12 0-5.77-2.11-6.72-4.96H1.29v3.1A12 12 0 0 0 12 24Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27v-3.1H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.37l3.99-3.1Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.63l3.99 3.1c.95-2.85 3.6-4.96 6.72-4.96Z"
-      />
-    </svg>
-  );
-}
-
 function hasRecoveryTokenInUrl(): boolean {
   const hash = window.location.hash || '';
   const search = window.location.search || '';
@@ -63,7 +40,6 @@ export function AuthPage() {
     user,
     signIn,
     signUp,
-    signInWithGoogle,
     resetPassword,
     updatePassword,
     isPasswordRecovery,
@@ -93,7 +69,6 @@ export function AuthPage() {
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const [busy, setBusy] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
 
   const [verifiedRecovery, setVerifiedRecovery] = useState<boolean>(() =>
     hasRecoveryTokenInUrl()
@@ -250,18 +225,6 @@ export function AuthPage() {
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    setFormError(null);
-    setNotice(null);
-    setGoogleBusy(true);
-    try {
-      await signInWithGoogle('/');
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to start Google sign-in.');
-      setGoogleBusy(false);
-    }
-  };
-
   const inputBaseClass = (hasError: boolean) =>
     `block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition-colors focus:outline-none focus:ring-2 dark:bg-slate-900 dark:text-slate-100 dark:placeholder-slate-500 ${
       hasError
@@ -389,8 +352,8 @@ export function AuthPage() {
               role="status"
               className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/30 dark:text-amber-200"
             >
-              Preview mode is active. Connect Supabase environment variables to enable Google
-              sign-in and email password-reset links.
+              Preview mode is active. Connect Supabase environment variables to enable cloud storage
+              and email password-reset links.
             </div>
           )}
 
@@ -470,27 +433,6 @@ export function AuthPage() {
             </div>
           ) : (
             <>
-              {/* Google option on Sign in / Create account */}
-              {showAuthTabs && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleGoogleSignIn}
-                    disabled={busy || googleBusy}
-                    className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800 dark:focus:ring-offset-slate-900"
-                  >
-                    {googleBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />}
-                    {googleBusy ? 'Connecting to Google…' : 'Continue with Google'}
-                  </button>
-
-                  <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
-                    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-                    <span>or continue with email</span>
-                    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-                  </div>
-                </>
-              )}
-
               <form onSubmit={handleSubmit} noValidate className="space-y-4">
                 {(mode === 'login' || mode === 'signup') && (
                   <div>
@@ -687,7 +629,7 @@ export function AuthPage() {
 
                 <button
                   type="submit"
-                  disabled={busy || googleBusy}
+                  disabled={busy}
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:focus:ring-offset-slate-900"
                 >
                   {busy && <Loader2 className="h-4 w-4 animate-spin" />}
