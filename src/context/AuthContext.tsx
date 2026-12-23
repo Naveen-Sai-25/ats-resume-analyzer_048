@@ -62,7 +62,7 @@ interface AuthContextValue {
   isPasswordRecovery: boolean;
   clearPasswordRecovery: () => void;
   signUp: (params: { fullName: string; email: string; password: string }) => Promise<{ message: string }>;
-  signIn: (params: { email: string; password: string }) => Promise<void>;
+  signIn: (params: { fullName?: string; email: string; password: string }) => Promise<void>;
   signInWithGoogle: (redirectPath?: string) => Promise<void>;
   signInAsAdmin: (params: { email: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
@@ -245,13 +245,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { message: 'Account created in Local Preview Mode.' };
   };
 
-  const signIn: AuthContextValue['signIn'] = async ({ email, password }) => {
+  const signIn: AuthContextValue['signIn'] = async ({ fullName, email, password }) => {
     sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     sessionStorage.removeItem(ADMIN_PROFILE_KEY);
 
     if (supabase) {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw new Error(error.message);
+      const trimmedName = fullName?.trim();
+      if (trimmedName && data.user) {
+        const existingName = (data.user.user_metadata?.full_name as string | undefined)?.trim();
+        if (!existingName) {
+          await supabase.auth.updateUser({ data: { full_name: trimmedName } }).catch(() => undefined);
+          await supabase.from('profiles').update({ full_name: trimmedName }).eq('id', data.user.id).then(() => undefined, () => undefined);
+        }
+      }
       return;
     }
 
@@ -263,9 +271,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!match) {
       throw new Error('Invalid email or password.');
     }
+    const trimmedName = fullName?.trim();
+    const resolvedName = match.fullName || trimmedName || 'User';
+    if (!match.fullName && trimmedName) {
+      match.fullName = trimmedName;
+      localStorage.setItem(LOCAL_USERS_DB_KEY, JSON.stringify(accounts));
+    }
     const profile: UserProfile = {
       id: match.id,
-      fullName: match.fullName,
+      fullName: resolvedName,
       email: match.email,
       emailVerified: true,
       role: match.role === 'admin' ? 'admin' : 'user',
@@ -276,13 +290,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(profile);
   };
 
-  const signInWithGoogle: AuthContextValue['signInWithGoogle'] = async (redirectPath = '/dashboard') => {
+  const signInWithGoogle: AuthContextValue['signInWithGoogle'] = async (redirectPath = '/') => {
     if (!supabase) {
       throw new Error('Google sign-in requires Supabase Auth to be configured.');
     }
     sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     sessionStorage.removeItem(ADMIN_PROFILE_KEY);
-    const safePath = redirectPath.startsWith('/') ? redirectPath : '/dashboard';
+    const safePath = redirectPath.startsWith('/') ? redirectPath : '/';
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -344,11 +358,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       if (error) throw new Error(error.message);
       return {
-        message: 'We sent a password reset link to your email. Open it to set a new password right here in the app.',
+        message:
+          'If an account exists for that email address, we have sent a time-limited password reset link. Please check your inbox and spam folder.',
       };
     }
     return {
-      message: 'Password reset emails require Supabase Auth to be configured.',
+      message:
+        'Password reset links require Supabase Auth to be configured so we can securely verify your email before changing your password.',
     };
   };
 
