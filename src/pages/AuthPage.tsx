@@ -116,7 +116,7 @@ export function AuthPage() {
   const validate = (): boolean => {
     const errors: FieldErrors = {};
 
-    if (mode === 'login' || mode === 'signup') {
+    if (mode === 'signup') {
       if (fullName.trim().length < 2) {
         errors.fullName = 'Please enter your full name (at least 2 characters).';
       }
@@ -163,7 +163,6 @@ export function AuthPage() {
     try {
       if (mode === 'login') {
         await signIn({
-          fullName: fullName.trim(),
           email: email.trim(),
           password,
         });
@@ -338,7 +337,7 @@ export function AuthPage() {
             </h1>
             <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
               {mode === 'login'
-                ? 'Enter your name, email address, and password to continue to the main page.'
+                ? 'Enter your email address and password to continue to the main page.'
                 : mode === 'signup'
                   ? 'Fill in your details below to get started right away.'
                   : mode === 'forgot'
@@ -434,7 +433,7 @@ export function AuthPage() {
           ) : (
             <>
               <form onSubmit={handleSubmit} noValidate className="space-y-4">
-                {(mode === 'login' || mode === 'signup') && (
+                {mode === 'signup' && (
                   <div>
                     <label
                       htmlFor="fullName"

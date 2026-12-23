@@ -346,3 +346,18 @@ create policy "Users can delete own reports"
       or public.is_admin()
     )
   );
+
+-- ------------------------------------------------------------------------------
+-- Explicit PostgreSQL role grants (prevents 42501 "permission denied" errors)
+-- ------------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+grant select, insert, update, delete on
+  public.profiles,
+  public.resumes,
+  public.job_descriptions,
+  public.resume_analyses,
+  public.reports
+to authenticated;
+grant insert on public.contact_messages to anon, authenticated;
