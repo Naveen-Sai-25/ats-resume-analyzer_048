@@ -21,6 +21,7 @@ import {
   deleteUserResume,
   getAnyAnalysisByIdForAdmin,
   getResumeWithText,
+  getSupabaseAdmin,
   getUserAnalysisById,
   isSupabaseConfigured,
   listAllAnalysesForAdmin,
@@ -75,6 +76,12 @@ const analyzeRequestSchema = z.object({
   resumeId: z.string().min(1, 'Resume ID is required.'),
   evaluationType: z.enum(['general', 'job_specific']),
   jobDescription: jobDescriptionSchema.optional(),
+});
+
+const signupSchema = z.object({
+  fullName: z.string().trim().min(2, 'Please enter your full name.').max(120),
+  email: z.string().trim().email('Please enter a valid email address.').max(160),
+  password: z.string().min(6, 'Password must be at least 6 characters.').max(128),
 });
 
 const adminLoginSchema = z.object({
@@ -168,6 +175,56 @@ app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
       createdAt: new Date().toISOString(),
     },
   });
+});
+
+// Direct account signup WITHOUT sending a verification email
+app.post('/api/auth/signup', async (req, res) => {
+  const parsed = signupSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid signup details.' });
+    return;
+  }
+
+  const client = getSupabaseAdmin();
+  if (!client) {
+    res.status(503).json({
+      error: 'Supabase is not configured on the backend server.',
+    });
+    return;
+  }
+
+  try {
+    const email = parsed.data.email.toLowerCase();
+    const { data, error } = await client.auth.admin.createUser({
+      email,
+      password: parsed.data.password,
+      email_confirm: true,
+      user_metadata: { full_name: parsed.data.fullName },
+    });
+
+    if (error) {
+      if (/already (been )?registered|already exists|duplicate/i.test(error.message)) {
+        res.status(409).json({
+          error: 'An account with this email already exists. Please sign in instead.',
+        });
+        return;
+      }
+      res.status(400).json({ error: error.message });
+      return;
+    }
+
+    res.status(201).json({
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+        fullName: parsed.data.fullName,
+      },
+      message: 'Account created successfully.',
+    });
+  } catch (err) {
+    console.error('[signup error]', err);
+    res.status(500).json({ error: 'Unable to create your account right now. Please try again.' });
+  }
 });
 
 // Secure Admin Login (server-verified credentials, HMAC-signed session token)

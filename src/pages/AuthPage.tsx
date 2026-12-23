@@ -1,50 +1,93 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Eye, EyeOff, Info, KeyRound, Loader2, Lock, Mail, RefreshCw, Shield } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Info, KeyRound, Loader2, Lock, Shield } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
-type AuthMode = 'login' | 'signup' | 'verify_otp' | 'forgot';
+type AuthMode = 'login' | 'signup' | 'forgot' | 'reset';
+
+function GoogleIcon() {
+  return (
+    <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.88Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.01c-1.08.72-2.45 1.15-4.05 1.15-3.12 0-5.77-2.11-6.72-4.96H1.29v3.1A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27v-3.1H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.37l3.99-3.1Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.63l3.99 3.1c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
 
 export function AuthPage() {
-  const { signIn, signUp, verifySignUpOtp, resendSignUpOtp, resetPassword, supabaseEnabled } = useAuth();
+  const {
+    signIn,
+    signUp,
+    signInWithGoogle,
+    resetPassword,
+    updatePassword,
+    isPasswordRecovery,
+    clearPasswordRecovery,
+    supabaseEnabled,
+  } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const redirectTo = ((location.state as { from?: string } | null)?.from) || '/dashboard';
 
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [mode, setMode] = useState<AuthMode>(() =>
+    searchParams.get('mode') === 'reset' ? 'reset' : 'login'
+  );
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [otp, setOtp] = useState('');
-  const [resendCooldown, setResendCooldown] = useState(0);
-  const [needsResendPrompt, setNeedsResendPrompt] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = window.setInterval(() => {
-      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [resendCooldown]);
+    if (isPasswordRecovery || searchParams.get('mode') === 'reset') {
+      setMode('reset');
+    }
+  }, [isPasswordRecovery, searchParams]);
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setError(null);
     setNotice(null);
-    setNeedsResendPrompt(false);
     setShowPassword(false);
-    if (next !== 'verify_otp') setOtp('');
+    setConfirmPassword('');
+    if (next !== 'reset') clearPasswordRecovery();
+  };
+
+  const handleGoogleSignIn = async () => {
+    setError(null);
+    setNotice(null);
+    setGoogleBusy(true);
+    try {
+      await signInWithGoogle(redirectTo);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to start Google sign-in.');
+      setGoogleBusy(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
-    setNeedsResendPrompt(false);
     setBusy(true);
 
     try {
@@ -54,91 +97,92 @@ export function AuthPage() {
       } else if (mode === 'signup') {
         if (fullName.trim().length < 2) throw new Error('Please enter your full name.');
         if (password.length < 6) throw new Error('Password must be at least 6 characters.');
-        const cleanEmail = email.trim();
-        const res = await signUp({ fullName: fullName.trim(), email: cleanEmail, password });
-        setEmail(cleanEmail);
+        const res = await signUp({
+          fullName: fullName.trim(),
+          email: email.trim(),
+          password,
+        });
         setNotice(res.message);
-        if (res.needsVerification) {
-          setOtp('');
-          setResendCooldown(30);
-          setMode('verify_otp');
-        } else {
-          setTimeout(() => navigate(redirectTo, { replace: true }), 600);
-        }
-      } else if (mode === 'verify_otp') {
-        const cleanOtp = otp.replace(/\s+/g, '');
-        if (!/^\d{6,8}$/.test(cleanOtp)) {
-          throw new Error('Please enter the 6–8 digit OTP code sent to your email.');
-        }
-        await verifySignUpOtp({ email: email.trim(), token: cleanOtp });
-        setNotice('Email verified! Redirecting you now…');
-        setTimeout(() => navigate(redirectTo, { replace: true }), 500);
-      } else {
+        setTimeout(() => navigate(redirectTo, { replace: true }), 400);
+      } else if (mode === 'forgot') {
         const res = await resetPassword(email.trim());
         setNotice(res.message);
+      } else {
+        if (password.length < 6) throw new Error('New password must be at least 6 characters.');
+        if (password !== confirmPassword) throw new Error('Passwords do not match.');
+        await updatePassword(password);
+        setPassword('');
+        setConfirmPassword('');
+        setShowPassword(false);
+        setNotice('Your password has been updated! Redirecting to your dashboard…');
+        setTimeout(() => navigate('/dashboard', { replace: true }), 700);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Authentication request failed.';
-      setError(msg);
-      if (mode === 'login' && /not confirmed|confirm/i.test(msg)) {
-        setNeedsResendPrompt(true);
-      }
+      setError(err instanceof Error ? err.message : 'Authentication request failed.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleResendOtp = async () => {
-    if (resendCooldown > 0 || !email.trim()) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const res = await resendSignUpOtp(email.trim());
-      setNotice(res.message);
-      setResendCooldown(30);
-      setNeedsResendPrompt(false);
-      setMode('verify_otp');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not resend OTP right now.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const showGoogleOption = mode === 'login' || mode === 'signup';
 
   return (
     <div className="mx-auto flex max-w-md flex-col justify-center px-4 py-14 sm:px-6">
       <div className="card p-6 sm:p-8">
         <div className="mb-6 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-100 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300">
-            {mode === 'verify_otp' ? <KeyRound className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
+            {mode === 'reset' ? <KeyRound className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
           </div>
           <h1 className="mt-4 text-2xl font-bold text-slate-900 dark:text-white">
             {mode === 'login'
               ? 'Welcome Back'
               : mode === 'signup'
                 ? 'Create Your Account'
-                : mode === 'verify_otp'
-                  ? 'Verify Email with OTP'
-                  : 'Reset Password'}
+                : mode === 'forgot'
+                  ? 'Reset Password'
+                  : 'Set New Password'}
           </h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {mode === 'verify_otp'
-              ? `Enter the verification code sent to ${email}`
-              : supabaseEnabled
-                ? 'Protected by Supabase Authentication & Row Level Security.'
-                : 'Running in Local Preview Mode (configure Supabase env keys for live Email OTP verification).'}
+            {mode === 'signup'
+              ? 'Sign up instantly—no email verification required.'
+              : mode === 'forgot'
+                ? 'Enter your email to receive a secure reset link to change your password in the app.'
+                : mode === 'reset'
+                  ? 'Choose a new password for your account.'
+                  : supabaseEnabled
+                    ? 'Sign in with your account or continue with Google.'
+                    : 'Running in Local Preview Mode.'}
           </p>
         </div>
 
-        {!supabaseEnabled && mode !== 'verify_otp' && (
+        {!supabaseEnabled && mode !== 'reset' && (
           <div className="mb-5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
             <Info className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               Add <code className="font-mono">VITE_SUPABASE_URL</code> and{' '}
-              <code className="font-mono">VITE_SUPABASE_ANON_KEY</code> to enable real Email OTP verification &amp; cloud sync.
+              <code className="font-mono">VITE_SUPABASE_ANON_KEY</code> to enable Google sign-in and cloud storage.
             </span>
           </div>
+        )}
+
+        {showGoogleOption && (
+          <>
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={busy || googleBusy}
+              className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+            >
+              {googleBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />}
+              Continue with Google
+            </button>
+
+            <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              <span>or use email</span>
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            </div>
+          </>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -157,7 +201,7 @@ export function AuthPage() {
             </div>
           )}
 
-          {mode !== 'verify_otp' && (
+          {mode !== 'reset' && (
             <div>
               <label className="label-text" htmlFor="authEmail">Email Address</label>
               <input
@@ -172,10 +216,12 @@ export function AuthPage() {
             </div>
           )}
 
-          {(mode === 'login' || mode === 'signup') && (
+          {(mode === 'login' || mode === 'signup' || mode === 'reset') && (
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <label className="label-text mb-0" htmlFor="authPassword">Password</label>
+                <label className="label-text mb-0" htmlFor="authPassword">
+                  {mode === 'reset' ? 'New Password' : 'Password'}
+                </label>
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
@@ -192,10 +238,10 @@ export function AuthPage() {
                   id="authPassword"
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={mode === 'signup' ? 6 : undefined}
+                  minLength={mode === 'signup' || mode === 'reset' ? 6 : undefined}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   className="input-field pr-10"
-                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Enter your password'}
+                  placeholder={mode === 'login' ? 'Enter your password' : 'At least 6 characters'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -212,50 +258,27 @@ export function AuthPage() {
             </div>
           )}
 
-          {mode === 'verify_otp' && (
-            <>
-              <div className="flex items-start gap-2 rounded-xl border border-brand-200 bg-brand-50/70 p-3 text-xs text-brand-900 dark:border-brand-900 dark:bg-brand-950/30 dark:text-brand-200">
-                <Mail className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>
-                  Check your inbox (and Spam/Junk folder) for the OTP code sent to{' '}
-                  <strong>{email}</strong>.
-                </span>
-              </div>
-
-              <div>
-                <label className="label-text" htmlFor="otpCode">Email OTP Code</label>
-                <input
-                  id="otpCode"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  required
-                  maxLength={8}
-                  className="input-field text-center font-mono text-xl tracking-[0.35em]"
-                  placeholder="123456"
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                />
-              </div>
-            </>
+          {mode === 'reset' && (
+            <div>
+              <label className="label-text" htmlFor="confirmNewPassword">Confirm New Password</label>
+              <input
+                id="confirmNewPassword"
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={6}
+                autoComplete="new-password"
+                className="input-field"
+                placeholder="Re-enter your new password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </div>
           )}
 
           {error && (
-            <div className="flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-              {needsResendPrompt && supabaseEnabled && (
-                <button
-                  type="button"
-                  onClick={handleResendOtp}
-                  disabled={busy}
-                  className="self-start font-semibold text-rose-800 underline hover:text-rose-900 dark:text-rose-200"
-                >
-                  Send OTP &amp; verify this email →
-                </button>
-              )}
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
             </div>
           )}
 
@@ -265,38 +288,17 @@ export function AuthPage() {
             </div>
           )}
 
-          <button type="submit" disabled={busy} className="btn-primary w-full py-3">
+          <button type="submit" disabled={busy || googleBusy} className="btn-primary w-full py-3">
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
             {mode === 'login'
               ? 'Sign In'
               : mode === 'signup'
-                ? 'Create Account & Send OTP'
-                : mode === 'verify_otp'
-                  ? 'Verify OTP & Continue'
-                  : 'Send Reset Link'}
+                ? 'Create Account'
+                : mode === 'forgot'
+                  ? 'Send Password Reset Link'
+                  : 'Update Password'}
           </button>
         </form>
-
-        {mode === 'verify_otp' && (
-          <div className="mt-4 flex items-center justify-between text-xs">
-            <button
-              type="button"
-              onClick={handleResendOtp}
-              disabled={busy || resendCooldown > 0}
-              className="inline-flex items-center gap-1.5 font-semibold text-brand-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-brand-400"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend OTP'}
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode('signup')}
-              className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-            >
-              Change email
-            </button>
-          </div>
-        )}
 
         <div className="mt-6 flex flex-col gap-2 text-center text-xs text-slate-600 dark:text-slate-400">
           {mode === 'login' && (

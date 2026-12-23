@@ -1,16 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ShieldCheck, Trash2, User } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck, Trash2, User } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { clearAllAccountData, fetchHealth } from '@/lib/api';
 import type { BackendHealthStatus } from '@shared/types';
 
 export function ProfilePage() {
-  const { user, updateProfileName } = useAuth();
+  const { user, updateProfileName, updatePassword } = useAuth();
   const [name, setName] = useState(user?.fullName || '');
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [health, setHealth] = useState<BackendHealthStatus | null>(null);
   const [clearMsg, setClearMsg] = useState<string | null>(null);
+
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [pwMsg, setPwMsg] = useState<string | null>(null);
+  const [pwError, setPwError] = useState<string | null>(null);
 
   useEffect(() => {
     setName(user?.fullName || '');
@@ -23,6 +29,29 @@ export function ProfilePage() {
     await updateProfileName(name.trim());
     setSavedMsg('Profile updated successfully.');
     setTimeout(() => setSavedMsg(null), 3000);
+  };
+
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwMsg(null);
+    setPwError(null);
+    if (newPassword.length < 6) {
+      setPwError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('Passwords do not match.');
+      return;
+    }
+    try {
+      await updatePassword(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowNewPassword(false);
+      setPwMsg('Password updated successfully.');
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : 'Unable to update password.');
+    }
   };
 
   const handleClearData = async () => {
@@ -83,6 +112,75 @@ export function ProfilePage() {
               )}
             </form>
           </div>
+
+          {user.authMode !== 'admin_env' && (
+            <div className="card p-6">
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+                <KeyRound className="h-5 w-5 text-brand-600 dark:text-brand-400" />
+                Change Password
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Since you are signed in, you can update your password directly here.
+              </p>
+              <form onSubmit={handlePasswordChange} className="mt-4 space-y-4">
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label className="label-text mb-0" htmlFor="newPassword">New Password</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((prev) => !prev)}
+                      aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showNewPassword}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 dark:text-brand-400"
+                    >
+                      {showNewPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      {showNewPassword ? 'Hide password' : 'Show password'}
+                    </button>
+                  </div>
+                  <input
+                    id="newPassword"
+                    type={showNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    className="input-field"
+                    placeholder="At least 6 characters"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="label-text" htmlFor="confirmProfilePassword">Confirm New Password</label>
+                  <input
+                    id="confirmProfilePassword"
+                    type={showNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    className="input-field"
+                    placeholder="Re-enter your new password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                  />
+                </div>
+                {pwError && (
+                  <p className="inline-flex items-center gap-1.5 text-xs text-rose-600 dark:text-rose-400">
+                    <AlertCircle className="h-4 w-4 shrink-0" /> {pwError}
+                  </p>
+                )}
+                {pwMsg && (
+                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" /> {pwMsg}
+                  </p>
+                )}
+                <div>
+                  <button type="submit" className="btn-secondary">
+                    Update Password
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
 
           <div className="card p-6">
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">

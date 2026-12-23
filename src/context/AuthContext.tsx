@@ -59,13 +59,15 @@ interface AuthContextValue {
   loading: boolean;
   supabaseEnabled: boolean;
   isAdmin: boolean;
-  signUp: (params: { fullName: string; email: string; password: string }) => Promise<{ message: string; needsVerification: boolean }>;
-  verifySignUpOtp: (params: { email: string; token: string }) => Promise<void>;
-  resendSignUpOtp: (email: string) => Promise<{ message: string }>;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
+  signUp: (params: { fullName: string; email: string; password: string }) => Promise<{ message: string }>;
   signIn: (params: { email: string; password: string }) => Promise<void>;
+  signInWithGoogle: (redirectPath?: string) => Promise<void>;
   signInAsAdmin: (params: { email: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ message: string }>;
+  updatePassword: (newPassword: string) => Promise<void>;
   updateProfileName: (fullName: string) => Promise<void>;
 }
 
@@ -74,6 +76,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   useEffect(() => {
     const hydrate = async () => {
@@ -113,6 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             id: sUser.id,
             fullName:
               (sUser.user_metadata?.full_name as string) ||
+              (sUser.user_metadata?.name as string) ||
               sUser.email?.split('@')[0] ||
               'User',
             email: sUser.email || '',
@@ -154,7 +158,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     hydrate();
 
     if (supabase) {
-      const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          setIsPasswordRecovery(true);
+        }
         if (sessionStorage.getItem(ADMIN_TOKEN_KEY)) return;
         const sUser = session?.user;
         if (sUser) {
@@ -163,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               id: sUser.id,
               fullName:
                 (sUser.user_metadata?.full_name as string) ||
+                (sUser.user_metadata?.name as string) ||
                 sUser.email?.split('@')[0] ||
                 'User',
               email: sUser.email || '',
@@ -183,23 +191,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Direct account creation WITHOUT sending a confirmation/verification email
   const signUp: AuthContextValue['signUp'] = async ({ fullName, email, password }) => {
     if (supabase) {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: { full_name: fullName },
-        },
+      const resp = await fetch(`${API_BASE}/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullName, email, password }),
       });
-      if (error) throw new Error(error.message);
-      const needsVerification = !data.session;
-      return {
-        needsVerification,
-        message: needsVerification
-          ? 'Account created! We sent a verification OTP code to your registered email. Enter it below to verify and sign in.'
-          : 'Account created and signed in.',
-      };
+
+      const body = (await resp.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!resp.ok) {
+        throw new Error(body.error || 'Unable to create your account right now.');
+      }
+
+      // Immediately sign the user in now that the account is created & confirmed server-side
+      const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
+      if (signInErr) {
+        throw new Error(
+          `Account created, but automatic sign-in failed (${signInErr.message}). Please sign in manually.`
+        );
+      }
+
+      return { message: 'Account created! Redirecting you now…' };
     }
 
     const accounts: LocalAccountRecord[] = JSON.parse(localStorage.getItem(LOCAL_USERS_DB_KEY) || '[]');
@@ -228,38 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(profile));
     setUser(profile);
-    return {
-      needsVerification: false,
-      message: 'Account created in Local Preview Mode. Connect Supabase keys to enable live Email OTP verification.',
-    };
-  };
-
-  const verifySignUpOtp: AuthContextValue['verifySignUpOtp'] = async ({ email, token }) => {
-    if (!supabase) {
-      throw new Error('Email OTP verification requires Supabase Auth to be configured.');
-    }
-    const cleanToken = token.replace(/\s+/g, '');
-    const { data, error } = await supabase.auth.verifyOtp({
-      email,
-      token: cleanToken,
-      type: 'signup',
-    });
-    if (error) throw new Error(error.message);
-    if (!data.session && !data.user) {
-      throw new Error('Verification failed. Please check the OTP code and try again.');
-    }
-  };
-
-  const resendSignUpOtp: AuthContextValue['resendSignUpOtp'] = async (email) => {
-    if (!supabase) {
-      throw new Error('Email OTP resend requires Supabase Auth to be configured.');
-    }
-    const { error } = await supabase.auth.resend({
-      type: 'signup',
-      email,
-    });
-    if (error) throw new Error(error.message);
-    return { message: 'A new OTP verification code has been sent to your email.' };
+    return { message: 'Account created in Local Preview Mode.' };
   };
 
   const signIn: AuthContextValue['signIn'] = async ({ email, password }) => {
@@ -293,8 +276,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(profile);
   };
 
+  const signInWithGoogle: AuthContextValue['signInWithGoogle'] = async (redirectPath = '/dashboard') => {
+    if (!supabase) {
+      throw new Error('Google sign-in requires Supabase Auth to be configured.');
+    }
+    sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    sessionStorage.removeItem(ADMIN_PROFILE_KEY);
+    const safePath = redirectPath.startsWith('/') ? redirectPath : '/dashboard';
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}${safePath}`,
+      },
+    });
+    if (error) throw new Error(error.message);
+  };
+
   const signInAsAdmin: AuthContextValue['signInAsAdmin'] = async ({ email, password }) => {
-    // 1. Try dedicated server-configured Admin login first
     const resp = await fetch(`${API_BASE}/admin/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -310,7 +308,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // 2. If server admin env isn't configured (503) and Supabase IS configured, fall back to Supabase admin account login
     if (supabase && resp.status === 503) {
       const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw new Error(error.message);
@@ -332,6 +329,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = async () => {
     sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     sessionStorage.removeItem(ADMIN_PROFILE_KEY);
+    setIsPasswordRecovery(false);
     if (supabase) {
       await supabase.auth.signOut();
     }
@@ -342,14 +340,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const resetPassword: AuthContextValue['resetPassword'] = async (email) => {
     if (supabase) {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth?mode=login`,
+        redirectTo: `${window.location.origin}/auth?mode=reset`,
       });
       if (error) throw new Error(error.message);
-      return { message: 'Password reset link sent to your email address.' };
+      return {
+        message: 'We sent a password reset link to your email. Open it to set a new password right here in the app.',
+      };
     }
     return {
       message: 'Password reset emails require Supabase Auth to be configured.',
     };
+  };
+
+  const updatePassword: AuthContextValue['updatePassword'] = async (newPassword) => {
+    if (newPassword.length < 6) {
+      throw new Error('New password must be at least 6 characters.');
+    }
+    if (supabase && user?.authMode === 'supabase') {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw new Error(error.message);
+      setIsPasswordRecovery(false);
+      return;
+    }
+    if (user?.authMode === 'local_preview') {
+      const accounts: LocalAccountRecord[] = JSON.parse(localStorage.getItem(LOCAL_USERS_DB_KEY) || '[]');
+      const idx = accounts.findIndex((a) => a.id === user.id);
+      if (idx === -1) throw new Error('Account not found.');
+      accounts[idx].passwordHash = await simpleHash(newPassword);
+      localStorage.setItem(LOCAL_USERS_DB_KEY, JSON.stringify(accounts));
+      return;
+    }
+    throw new Error('Please sign in or open a valid password reset link before changing your password.');
   };
 
   const updateProfileName = async (fullName: string) => {
@@ -373,13 +394,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         supabaseEnabled: isFrontendSupabaseConfigured,
         isAdmin: user?.role === 'admin',
+        isPasswordRecovery,
+        clearPasswordRecovery: () => setIsPasswordRecovery(false),
         signUp,
-        verifySignUpOtp,
-        resendSignUpOtp,
         signIn,
+        signInWithGoogle,
         signInAsAdmin,
         signOut,
         resetPassword,
+        updatePassword,
         updateProfileName,
       }}
     >
