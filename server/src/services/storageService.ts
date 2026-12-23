@@ -236,8 +236,55 @@ export async function listAllAnalysesForAdmin(): Promise<{
 }
 
 export async function getAnyAnalysisByIdForAdmin(analysisId: string): Promise<FullAnalysisRecord | null> {
-  const { analyses } = await listAllAnalysesForAdmin();
-  return analyses.find((a) => a.id === analysisId) || null;
+  const client = getSupabaseAdmin();
+  if (client) {
+    const { data: row, error } = await client
+      .from('resume_analyses')
+      .select('*')
+      .eq('id', analysisId)
+      .maybeSingle();
+    if (error || !row) return null;
+
+    const { data: profile } = await client
+      .from('profiles')
+      .select('full_name, email')
+      .eq('id', row.user_id)
+      .maybeSingle();
+
+    const bundle = row.category_scores || {};
+    return {
+      id: row.id,
+      userId: row.user_id,
+      userName: profile?.full_name || bundle.userName || null,
+      userEmail: profile?.email || bundle.userEmail || null,
+      resumeId: row.resume_id,
+      jobDescriptionId: row.job_description_id,
+      fileName: bundle.fileName || 'Resume',
+      fileType: bundle.fileType || 'pdf',
+      fileSizeBytes: bundle.fileSizeBytes || 0,
+      evaluationType: row.evaluation_type,
+      generalScore: Number(row.general_score),
+      jobMatchScore: row.job_match_score !== null ? Number(row.job_match_score) : null,
+      jobTitle: bundle.jobTitle || null,
+      companyName: bundle.companyName || null,
+      generalEvaluation: bundle.generalEvaluation,
+      jobMatchEvaluation: bundle.jobMatchEvaluation || null,
+      parsedMetrics: bundle.parsedMetrics,
+      aiMode: row.ai_mode || 'deterministic',
+      createdAt: row.created_at,
+      jobDescriptionInput: bundle.jobDescriptionInput || null,
+    } as FullAnalysisRecord;
+  }
+
+  const store = await readLocalStore();
+  const found = store.analyses.find((a) => a.id === analysisId);
+  if (!found) return null;
+  const p = store.profiles[found.userId];
+  return {
+    ...found,
+    userName: found.userName || p?.fullName || null,
+    userEmail: found.userEmail || p?.email || null,
+  };
 }
 
 export async function deleteAnyAnalysisForAdmin(analysisId: string): Promise<boolean> {

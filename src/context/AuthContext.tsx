@@ -27,16 +27,71 @@ interface LocalAccountRecord {
   id: string;
   fullName: string;
   email: string;
+  /** Salted PBKDF2-SHA256 hash stored as `pbkdf2$<iterations>$<saltHex>$<hashHex>` */
   passwordHash: string;
   role: 'user' | 'admin';
   createdAt: string;
 }
 
-async function simpleHash(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
-  return Array.from(new Uint8Array(buf))
+const PBKDF2_ITERATIONS = 100_000;
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+async function hashPasswordSalted(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derived = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${bytesToHex(new Uint8Array(derived))}`;
+}
+
+async function verifyPasswordSalted(password: string, stored: string): Promise<boolean> {
+  if (!stored.startsWith('pbkdf2$')) return false;
+  const parts = stored.split('$');
+  if (parts.length !== 4) return false;
+  const iterations = Number(parts[1]);
+  const salt = hexToBytes(parts[2]);
+  const expectedHex = parts[3];
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derived = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  const actualHex = bytesToHex(new Uint8Array(derived));
+  if (actualHex.length !== expectedHex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < actualHex.length; i++) {
+    diff |= actualHex.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 async function fetchSupabaseRole(userId: string, fallbackMetaRole?: string): Promise<'user' | 'admin'> {
@@ -215,15 +270,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { message: 'Account created! Redirecting you now…' };
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
     const accounts: LocalAccountRecord[] = JSON.parse(localStorage.getItem(LOCAL_USERS_DB_KEY) || '[]');
-    if (accounts.some((a) => a.email.toLowerCase() === email.toLowerCase())) {
+    if (accounts.some((a) => a.email.toLowerCase() === normalizedEmail)) {
       throw new Error('An account with this email already exists.');
     }
     const account: LocalAccountRecord = {
       id: crypto.randomUUID().slice(0, 12),
-      fullName,
-      email,
-      passwordHash: await simpleHash(password),
+      fullName: fullName.trim(),
+      email: normalizedEmail,
+      passwordHash: await hashPasswordSalted(password),
       role: 'user',
       createdAt: new Date().toISOString(),
     };
@@ -262,12 +318,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
     const accounts: LocalAccountRecord[] = JSON.parse(localStorage.getItem(LOCAL_USERS_DB_KEY) || '[]');
-    const hash = await simpleHash(password);
-    const match = accounts.find(
-      (a) => a.email.toLowerCase() === email.toLowerCase() && a.passwordHash === hash
-    );
-    if (!match) {
+    const match = accounts.find((a) => a.email.toLowerCase() === normalizedEmail);
+    if (!match || !(await verifyPasswordSalted(password, match.passwordHash))) {
       throw new Error('Invalid email or password.');
     }
     const trimmedName = fullName?.trim();
@@ -365,7 +419,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const accounts: LocalAccountRecord[] = JSON.parse(localStorage.getItem(LOCAL_USERS_DB_KEY) || '[]');
       const idx = accounts.findIndex((a) => a.id === user.id);
       if (idx === -1) throw new Error('Account not found.');
-      accounts[idx].passwordHash = await simpleHash(newPassword);
+      accounts[idx].passwordHash = await hashPasswordSalted(newPassword);
       localStorage.setItem(LOCAL_USERS_DB_KEY, JSON.stringify(accounts));
       return;
     }

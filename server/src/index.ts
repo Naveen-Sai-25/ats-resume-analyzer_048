@@ -80,7 +80,49 @@ const corsOptions: cors.CorsOptions = {
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
+
+// Lightweight in-memory rate limiter for auth endpoints (zero extra dependencies)
+function createRateLimiter(maxRequests: number, windowMs: number, message: string) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+
+  return (req: Request, res: Response, next: NextFunction) => {
+    const now = Date.now();
+    // Periodically prune expired entries so memory stays bounded
+    if (buckets.size > 1000) {
+      for (const [k, v] of buckets) {
+        if (v.resetAt <= now) buckets.delete(k);
+      }
+    }
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    const existing = buckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+    if (existing.count >= maxRequests) {
+      const retryAfterSec = Math.ceil((existing.resetAt - now) / 1000);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: message });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+}
+
+const signupLimiter = createRateLimiter(
+  30,
+  15 * 60 * 1000,
+  'Too many account creation attempts from this network. Please wait a few minutes and try again.'
+);
+const adminLoginLimiter = createRateLimiter(
+  12,
+  15 * 60 * 1000,
+  'Too many admin login attempts. Please wait 15 minutes and try again.'
+);
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -203,7 +245,7 @@ app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
 });
 
 // Direct account signup WITHOUT sending a verification email
-app.post('/api/auth/signup', async (req, res) => {
+app.post('/api/auth/signup', signupLimiter, async (req, res) => {
   const parsed = signupSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid signup details.' });
@@ -253,7 +295,7 @@ app.post('/api/auth/signup', async (req, res) => {
 });
 
 // Secure Admin Login (server-verified credentials, HMAC-signed session token)
-app.post('/api/admin/login', (req, res) => {
+app.post('/api/admin/login', adminLoginLimiter, (req, res) => {
   const parsed = adminLoginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid login details.' });

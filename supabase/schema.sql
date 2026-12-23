@@ -23,6 +23,9 @@ alter table public.profiles
   add column if not exists role text not null default 'user'
   check (role in ('user', 'admin'));
 
+create index if not exists idx_profiles_role on public.profiles(role);
+create unique index if not exists idx_profiles_email_lower on public.profiles(lower(email));
+
 -- Helper to verify admin role without triggering recursive RLS checks
 create or replace function public.is_admin()
 returns boolean

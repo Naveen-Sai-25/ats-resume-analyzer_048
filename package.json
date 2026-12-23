@@ -13,6 +13,7 @@
     "build:api": "tsc -p server/tsconfig.json",
     "start": "node server/dist/server/src/index.js",
     "test:engines": "tsx server/src/scripts/testEngines.ts",
+    "test:auth": "tsx server/src/scripts/testAuth.ts",
     "lint": "tsc -p tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit"
   },
   "dependencies": {
