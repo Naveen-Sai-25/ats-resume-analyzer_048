@@ -1,3 +1,4 @@
+import zlib from 'node:zlib';
 import mammoth from 'mammoth';
 import type { ParsedResumeMetrics } from '../../../shared/types.js';
 
@@ -112,6 +113,109 @@ function countPdfImageObjects(buffer: Buffer): number {
   return matches ? matches.length : 0;
 }
 
+function decodePdfLiteralString(raw: string): string {
+  return raw
+    .replace(/\\([()\\])/g, '$1')
+    .replace(/\\n/g, '')
+    .replace(/\\r/g, '')
+    .replace(/\\t/g, '')
+    .replace(/\\([0-7]{1,3})/g, (_, oct: string) => String.fromCharCode(parseInt(oct, 8)))
+    .trim();
+}
+
+function decodePdfHexString(hex: string): string {
+  const clean = hex.replace(/\s+/g, '');
+  if (clean.length < 4 || clean.length % 2 !== 0) return '';
+  try {
+    const bytes = Buffer.from(clean, 'hex');
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+      let out = '';
+      for (let i = 2; i + 1 < bytes.length; i += 2) {
+        out += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+      }
+      return out.trim();
+    }
+    return bytes.toString('latin1').trim();
+  } catch {
+    return '';
+  }
+}
+
+function normalizeExtractedUrl(candidate: string): string | null {
+  const trimmed = candidate.trim().replace(/[.,;)>\]"']+$/g, '');
+  if (!trimmed || /^mailto:|^tel:|^javascript:|^#/i.test(trimmed)) return null;
+  const withProto = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : /^(www\.|[a-z0-9-]+(?:\.[a-z0-9-]+)+\/)/i.test(trimmed)
+      ? `https://${trimmed}`
+      : trimmed;
+  try {
+    const parsed = new URL(withProto);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname.includes('.')) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function collectUrisFromPdfText(source: string, out: Set<string>): void {
+  // Literal string URIs: /URI (https://...)
+  const literalRe = /\/URI\s*\(((?:\\.|[^\\)])+)\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = literalRe.exec(source)) !== null && out.size < 40) {
+    const decoded = decodePdfLiteralString(m[1]);
+    const normalized = normalizeExtractedUrl(decoded);
+    if (normalized) out.add(normalized);
+  }
+
+  // Hex string URIs: /URI <68747470...>
+  const hexRe = /\/URI\s*<([0-9A-Fa-f\s]+)>/g;
+  while ((m = hexRe.exec(source)) !== null && out.size < 40) {
+    const decoded = decodePdfHexString(m[1]);
+    const normalized = normalizeExtractedUrl(decoded);
+    if (normalized) out.add(normalized);
+  }
+}
+
+function extractPdfHyperlinks(buffer: Buffer): string[] {
+  const urls = new Set<string>();
+  const latin1 = buffer.toString('latin1');
+  collectUrisFromPdfText(latin1, urls);
+
+  // Also inflate compressed PDF streams (Word, Google Docs, LaTeX, Canva often store Link annotations compressed)
+  const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  let match: RegExpExecArray | null;
+  let streamsChecked = 0;
+  while ((match = streamRe.exec(latin1)) !== null && streamsChecked < 60 && urls.size < 40) {
+    streamsChecked++;
+    const rawSlice = match[1];
+    if (rawSlice.length > 512_000) continue;
+    try {
+      const inflated = zlib.inflateSync(Buffer.from(rawSlice, 'latin1')).toString('latin1');
+      if (inflated.includes('/URI')) {
+        collectUrisFromPdfText(inflated, urls);
+      }
+    } catch {
+      // Not a zlib stream or truncated — safely skip
+    }
+  }
+
+  return Array.from(urls);
+}
+
+function extractDocxHyperlinks(html: string): string[] {
+  const urls = new Set<string>();
+  const hrefRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = hrefRe.exec(html)) !== null && urls.size < 40) {
+    const unescaped = m[1].replace(/&amp;/g, '&').trim();
+    const normalized = normalizeExtractedUrl(unescaped);
+    if (normalized) urls.add(normalized);
+  }
+  return Array.from(urls);
+}
+
 function cleanExtractedText(raw: string): string {
   return raw
     .replace(/\u0000/g, '')
@@ -138,6 +242,7 @@ export async function parseResumeBuffer(
   let hasTables = false;
   let hasEmbeddedImagesLikely = false;
   let fontMetadata: string[] = [];
+  let extractedLinks: string[] = [];
   const extractionWarnings: string[] = [];
 
   if (fileType === 'pdf') {
@@ -151,6 +256,7 @@ export async function parseResumeBuffer(
       rawText = parsed.text || '';
       pageCount = parsed.numpages || null;
       fontMetadata = extractPdfFontHints(buffer);
+      extractedLinks = extractPdfHyperlinks(buffer);
       const imageObjectCount = countPdfImageObjects(buffer);
       if (imageObjectCount >= 2) {
         hasEmbeddedImagesLikely = true;
@@ -175,6 +281,7 @@ export async function parseResumeBuffer(
       const htmlResult = await mammoth.convertToHtml({ buffer });
       rawText = textResult.value || '';
       rawHtml = htmlResult.value || '';
+      extractedLinks = extractDocxHyperlinks(rawHtml);
 
       if (/<table\b/i.test(rawHtml)) {
         hasTables = true;
@@ -302,6 +409,7 @@ export async function parseResumeBuffer(
       hasBulletPoints,
       bulletStylesUsed,
       fontMetadata,
+      extractedLinks,
       extractionQuality,
       extractionWarnings,
     },

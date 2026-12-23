@@ -74,18 +74,32 @@ export interface SectionDetectionResult {
   sectionOrder: StandardSectionKey[];
 }
 
+export type HyperlinkCheckStatus = 'reachable' | 'restricted' | 'invalid' | 'unreachable';
+
+export interface HyperlinkCheck {
+  url: string;
+  normalizedUrl: string;
+  source: 'embedded' | 'text' | 'both';
+  status: HyperlinkCheckStatus;
+  httpStatus: number | null;
+  message: string;
+}
+
 export interface ContactFieldCheck {
   field: 'name' | 'email' | 'phone' | 'linkedin' | 'github' | 'portfolio' | 'location';
   label: string;
   value: string | null;
   present: boolean;
   formatValid: boolean;
-  availabilityChecked: boolean; // Always false unless live HTTP check executed
+  availabilityChecked: boolean;
+  reachabilityStatus?: HyperlinkCheckStatus;
+  httpStatus?: number | null;
   verificationNote: string;
 }
 
 export interface ContactValidationResult {
   fields: ContactFieldCheck[];
+  hyperlinks: HyperlinkCheck[];
   foundCount: number;
   validFormatCount: number;
   isLikelyProfessionalEmail: boolean;
@@ -254,6 +268,7 @@ export interface ParsedResumeMetrics {
   hasBulletPoints: boolean;
   bulletStylesUsed: string[];
   fontMetadata: string[];
+  extractedLinks?: string[];
   extractionQuality: 'high' | 'medium' | 'low';
   extractionWarnings: string[];
 }

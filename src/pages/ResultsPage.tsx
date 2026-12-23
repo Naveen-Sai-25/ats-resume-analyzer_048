@@ -690,43 +690,122 @@ export function ResultsPage() {
       {/* TAB 3: ADVANCED ATS AUDITS */}
       {activeTab === 'audits' && (
         <div className="mt-6 grid gap-5 lg:grid-cols-2">
-          {/* Contact & Link Format Checks */}
+          {/* Contact & Link Format + Reachability Checks */}
           <div className="card p-5 sm:p-6">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Contact & Link Validation
+              Contact &amp; Link Validation
             </h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Clearly distinguishes syntax/format checks from live HTTP availability checks (not performed).
+              Detects plain-text and clickable hyperlinks, validates whether each link is reachable,
+              and accepts partial locations (city, state, or ZIP/postal code).
             </p>
             <div className="mt-4 space-y-2.5">
-              {gen.contact.fields.map((f) => (
-                <div
-                  key={f.field}
-                  className="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900 dark:text-white">{f.label}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        f.formatValid
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+              {gen.contact.fields.map((f) => {
+                const statusLabel = f.reachabilityStatus === 'reachable'
+                  ? 'Reachable'
+                  : f.reachabilityStatus === 'invalid'
+                    ? 'Invalid Link'
+                    : f.reachabilityStatus === 'restricted'
+                      ? 'Restricted'
+                      : f.reachabilityStatus === 'unreachable'
+                        ? 'Unreachable'
+                        : f.formatValid
+                          ? 'Valid'
                           : f.present
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                            : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                      }`}
-                    >
-                      {f.formatValid ? 'Format OK' : f.present ? 'Check Format' : 'Not Found'}
-                    </span>
+                            ? 'Check Format'
+                            : 'Not Found';
+                const statusStyle = f.reachabilityStatus === 'reachable'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : f.reachabilityStatus === 'invalid'
+                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                    : f.reachabilityStatus === 'restricted' || f.reachabilityStatus === 'unreachable'
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      : f.formatValid
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : f.present
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400';
+
+                return (
+                  <div
+                    key={f.field}
+                    className="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 dark:text-white">{f.label}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${statusStyle}`}>
+                        {statusLabel}
+                      </span>
+                    </div>
+                    {f.value && (
+                      <p className="mt-1 flex items-center gap-1 break-all font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                        <ExternalLink className="h-3 w-3 shrink-0 text-slate-400" />
+                        {/^https?:\/\//i.test(f.value) ? (
+                          <a
+                            href={f.value}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-brand-700 hover:underline dark:text-brand-400"
+                          >
+                            {f.value}
+                          </a>
+                        ) : (
+                          f.value
+                        )}
+                      </p>
+                    )}
+                    <p className="mt-1 text-slate-500 dark:text-slate-400">{f.verificationNote}</p>
                   </div>
-                  {f.value && (
-                    <p className="mt-1 flex items-center gap-1 font-mono text-[11px] text-slate-700 dark:text-slate-300">
-                      <ExternalLink className="h-3 w-3 text-slate-400" /> {f.value}
-                    </p>
-                  )}
-                  <p className="mt-1 text-slate-500 dark:text-slate-400">{f.verificationNote}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
+
+            {gen.contact.hyperlinks && gen.contact.hyperlinks.length > 0 && (
+              <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-800">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  All Detected Hyperlinks ({gen.contact.hyperlinks.length})
+                </h3>
+                <div className="mt-3 space-y-2">
+                  {gen.contact.hyperlinks.map((link) => {
+                    const badgeClass =
+                      link.status === 'reachable'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : link.status === 'invalid'
+                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+                    const sourceLabel =
+                      link.source === 'embedded'
+                        ? 'Embedded link'
+                        : link.source === 'both'
+                          ? 'Text + clickable link'
+                          : 'Text link';
+                    return (
+                      <div
+                        key={link.normalizedUrl}
+                        className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/40"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <a
+                            href={link.normalizedUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="break-all font-mono text-[11px] text-brand-700 hover:underline dark:text-brand-400"
+                          >
+                            {link.normalizedUrl}
+                          </a>
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${badgeClass}`}>
+                            {link.status}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          {sourceLabel} · {link.message}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right column: Date, Achievement, Duplicates, Grammar */}

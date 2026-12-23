@@ -10,7 +10,7 @@ import {
 } from '../../../shared/types.js';
 import type { ParsedResume } from '../parsers/resumeParser.js';
 import { detectSections, getSectionContent, hasSection } from '../analyzers/sectionDetector.js';
-import { validateContactAndLinks } from '../analyzers/contactAndLinkValidator.js';
+import { validateContactAndLinksWithReachability } from '../analyzers/contactAndLinkValidator.js';
 import { validateDates } from '../analyzers/dateValidator.js';
 import { detectDuplicates } from '../analyzers/duplicateDetector.js';
 import { analyzeAchievements } from '../analyzers/achievementAnalyzer.js';
@@ -94,7 +94,11 @@ export async function runGeneralAtsEvaluation(
 ): Promise<{ result: GeneralEvaluationResult; aiMode: ActiveAiProvider }> {
   const { text, normalizedLines, metrics } = parsed;
   const sections = detectSections(normalizedLines);
-  const contact = validateContactAndLinks(text, normalizedLines);
+  const contact = await validateContactAndLinksWithReachability(
+    text,
+    normalizedLines,
+    metrics.extractedLinks || []
+  );
   const dates = validateDates(text);
   const skillsContent = getSectionContent(sections, 'skills');
   const duplicates = detectDuplicates(text, normalizedLines, skillsContent);
@@ -175,14 +179,19 @@ export async function runGeneralAtsEvaluation(
     ),
     makeCriterion(
       'a-links',
-      'LinkedIn & GitHub/Portfolio URL readability',
+      'Hyperlinks & profile URLs readable and reachable',
       2,
-      (getField('linkedin').formatValid ? 0.5 : 0) +
-        (getField('github').formatValid || getField('portfolio').formatValid ? 0.5 : 0),
+      (getField('linkedin').present ? 0.5 : 0) +
+        (getField('github').present || getField('portfolio').present ? 0.5 : 0),
       [getField('linkedin').value, getField('github').value, getField('portfolio').value]
         .filter(Boolean)
-        .join(' | ') || 'No profile URLs detected',
-      'Format readability check only (live HTTP link status is not checked).'
+        .join(' | ') ||
+        (contact.hyperlinks.length > 0
+          ? `${contact.hyperlinks.length} hyperlink(s) detected`
+          : 'No profile URLs or hyperlinks detected'),
+      contact.hyperlinks.some((h) => h.status === 'invalid')
+        ? 'One or more links appear broken or invalid—check the Contact & Link Validation tab.'
+        : 'Both embedded clickable links and plain-text URLs are detected and checked for reachability.'
     ),
     makeCriterion(
       'a-images',
@@ -294,9 +303,9 @@ export async function runGeneralAtsEvaluation(
     makeCriterion('d-name', 'Full name', 1, getField('name').present ? 1 : 0, getField('name').value ?? 'Missing', 'Header name check.'),
     makeCriterion('d-email', 'Professional email', 1.25, getField('email').formatValid ? (contact.isLikelyProfessionalEmail ? 1 : 0.65) : 0, getField('email').value ?? 'Missing', getField('email').verificationNote),
     makeCriterion('d-phone', 'Phone number', 1, getField('phone').formatValid ? 1 : 0, getField('phone').value ?? 'Missing', getField('phone').verificationNote),
-    makeCriterion('d-linkedin', 'LinkedIn URL format', 0.75, getField('linkedin').formatValid ? 1 : getField('linkedin').present ? 0.5 : 0, getField('linkedin').value ?? 'Not provided', 'Format check only (not live-verified).'),
-    makeCriterion('d-github', 'GitHub / Portfolio URL format', 0.5, getField('github').formatValid || getField('portfolio').formatValid ? 1 : 0, getField('github').value ?? getField('portfolio').value ?? 'Not provided', 'Optional for non-coding roles; valuable for technical profiles.'),
-    makeCriterion('d-loc', 'City and State', 0.5, getField('location').present ? 1 : 0, getField('location').value ?? 'Not provided', 'City and State suffice; full street address is unnecessary.'),
+    makeCriterion('d-linkedin', 'LinkedIn link', 0.75, getField('linkedin').formatValid ? 1 : getField('linkedin').present ? 0.5 : 0, getField('linkedin').value ?? 'Not provided', getField('linkedin').verificationNote),
+    makeCriterion('d-github', 'GitHub / Portfolio link', 0.5, getField('github').formatValid || getField('portfolio').formatValid ? 1 : 0, getField('github').value ?? getField('portfolio').value ?? 'Not provided', 'Optional for non-coding roles; helpful for technical profiles.'),
+    makeCriterion('d-loc', 'Location (city, state, or ZIP/postal code)', 0.5, getField('location').present ? 1 : 0, getField('location').value ?? 'Not provided', 'A city, state, country, or ZIP/postal code is enough—no full address required.'),
   ];
 
   // =========================================================================
