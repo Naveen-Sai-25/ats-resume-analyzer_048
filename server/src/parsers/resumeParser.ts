@@ -114,6 +114,8 @@ function countPdfImageObjects(buffer: Buffer): number {
 
 function cleanExtractedText(raw: string): string {
   return raw
+    .replace(/\u0000/g, '')
+    .replace(/[\x01-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ' ')
     .replace(/\u00a0/g, ' ')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')

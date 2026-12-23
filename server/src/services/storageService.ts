@@ -269,10 +269,18 @@ export async function saveUploadedResume(params: {
   const client = getSupabaseAdmin();
   if (client && !params.isGuest) {
     const bucket = process.env.SUPABASE_RESUMES_BUCKET || 'resumes';
-    await client.storage.from(bucket).upload(storagePath, params.buffer, {
-      contentType: params.mimeType || (params.parsed.metrics.fileType === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    const { error: uploadError } = await client.storage.from(bucket).upload(storagePath, params.buffer, {
+      contentType:
+        params.mimeType ||
+        (params.parsed.metrics.fileType === 'pdf'
+          ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
       upsert: false,
     });
+    if (uploadError) {
+      console.error('[supabase storage upload error]', uploadError.message);
+      throw new Error(`Storage upload failed: ${uploadError.message}`);
+    }
 
     const { error } = await client.from('resumes').insert({
       id,
@@ -289,7 +297,10 @@ export async function saveUploadedResume(params: {
     });
 
     if (error) {
-      throw new Error(`Failed to save resume metadata in Supabase: ${error.message}`);
+      // Clean up the uploaded storage object if the DB row insert failed
+      await client.storage.from(bucket).remove([storagePath]).catch(() => undefined);
+      console.error('[supabase resume insert error]', error.message);
+      throw new Error(`Database save failed: ${error.message}`);
     }
 
     return {

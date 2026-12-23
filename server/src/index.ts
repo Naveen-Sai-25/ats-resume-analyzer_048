@@ -256,6 +256,14 @@ app.post('/api/resumes/upload', requireAuth, upload.single('resume'), async (req
     }
 
     const auth = req.auth!;
+    if (auth.authMode === 'admin_env' && isSupabaseConfigured()) {
+      res.status(400).json({
+        error:
+          'You are signed in with the environment admin login, which is for viewing and managing history. Please sign in with a regular user account to upload and check a resume.',
+      });
+      return;
+    }
+
     const parsed = await parseResumeBuffer(req.file.buffer, req.file.originalname, req.file.mimetype);
 
     const record = await saveUploadedResume({
@@ -284,7 +292,36 @@ app.post('/api/resumes/upload', requireAuth, upload.single('resume'), async (req
       res.status(400).json({ error: err.message, code: err.code });
       return;
     }
+    const rawMsg = err instanceof Error ? err.message : '';
     console.error('[upload error]', err);
+    if (/invalid input syntax for type uuid/i.test(rawMsg)) {
+      res.status(400).json({
+        error: 'Your current login session is not linked to a valid user account. Please sign out, log in with your email account, and try again.',
+      });
+      return;
+    }
+    if (/row-level security/i.test(rawMsg)) {
+      res.status(500).json({
+        error: 'Database permission error while saving your resume. Verify that SUPABASE_SERVICE_ROLE_KEY is set on the backend server (not the anon key).',
+      });
+      return;
+    }
+    if (/bucket not found/i.test(rawMsg)) {
+      res.status(500).json({
+        error: 'Supabase Storage bucket "resumes" was not found. Please run supabase/schema.sql in Supabase SQL Editor.',
+      });
+      return;
+    }
+    if (/relation .* does not exist/i.test(rawMsg)) {
+      res.status(500).json({
+        error: 'Database table "resumes" was not found. Please run supabase/schema.sql in Supabase SQL Editor.',
+      });
+      return;
+    }
+    if (rawMsg.startsWith('Storage upload failed:') || rawMsg.startsWith('Database save failed:')) {
+      res.status(500).json({ error: rawMsg });
+      return;
+    }
     res.status(500).json({ error: 'Something went wrong while reading your resume. Please try again.' });
   }
 });
