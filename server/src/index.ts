@@ -13,7 +13,9 @@ import {
 } from './parsers/resumeParser.js';
 import { runGeneralAtsEvaluation } from './engines/generalAtsEngine.js';
 import { runJobMatchEvaluation } from './engines/jobMatchEngine.js';
+import { CV_SCORING_VERSION, runCvCheckerPipeline } from './cvChecker/index.js';
 import { getConfiguredAiProvider } from './analyzers/aiSuggestionEngine.js';
+import type { CareerLevel } from '../../shared/cvCheckerTypes.js';
 import {
   deleteAllUserData,
   deleteAnyAnalysisForAdmin,
@@ -837,6 +839,91 @@ app.post('/api/contact', async (req, res) => {
   } catch (err) {
     console.error('[contact error]', err);
     res.status(500).json({ error: 'Unable to submit your message right now. Please try again.' });
+  }
+});
+
+// ============================================================================
+// CV Checker endpoints (additive — existing resume analyzer routes untouched)
+// ============================================================================
+const cvCareerLevelSchema = z.enum([
+  'student',
+  'fresher',
+  'entry_level',
+  'mid_level',
+  'senior_level',
+  'executive',
+]);
+
+app.get('/api/cv-checker/status', (_req, res) => {
+  const aiProvider = getConfiguredAiProvider();
+  res.json({
+    available: true,
+    scoringVersion: CV_SCORING_VERSION,
+    externalAiAvailable: aiProvider === 'gemini' || aiProvider === 'openai',
+    externalAiProvider: aiProvider,
+    maxUploadSizeMb: 10,
+    supportedFormats: ['PDF', 'DOCX'],
+  });
+});
+
+app.post('/api/cv-checker/analyze', requireAuth, upload.single('cv'), async (req, res) => {
+  if (!req.file) {
+    res.status(400).json({ error: 'Please upload a CV file in PDF or DOCX format.' });
+    return;
+  }
+
+  const levelCheck = cvCareerLevelSchema.safeParse(req.body?.careerLevel || 'fresher');
+  if (!levelCheck.success) {
+    res.status(400).json({ error: 'Please select a valid career level.' });
+    return;
+  }
+  const careerLevel: CareerLevel = levelCheck.data;
+  const rawJd = typeof req.body?.jobDescription === 'string' ? req.body.jobDescription.trim().slice(0, 25000) : '';
+  const allowExternalAi = String(req.body?.allowExternalAi || 'false') === 'true';
+
+  if (rawJd.length > 0 && rawJd.length < 30) {
+    res.status(400).json({
+      error: 'Job description is too short. Please paste at least 30 characters or leave it blank for General CV Analysis.',
+    });
+    return;
+  }
+
+  // Validate & extract document text BEFORE opening SSE stream so parse errors return crisp HTTP 4xx
+  let parsed;
+  try {
+    parsed = await parseResumeBuffer(req.file.buffer, req.file.originalname, req.file.mimetype);
+  } catch (err) {
+    if (err instanceof ResumeParseError) {
+      res.status(err.statusCode).json({ error: err.message, code: err.code });
+      return;
+    }
+    res.status(422).json({ error: 'Unable to read this CV file. Please upload a valid text-based PDF or DOCX.' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendEvent = (event: string, data: unknown) => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    const result = await runCvCheckerPipeline({
+      parsed,
+      careerLevel,
+      jobDescription: rawJd || undefined,
+      allowExternalAi,
+      onStage: (stage) => sendEvent('stage', stage),
+    });
+    sendEvent('complete', { result });
+    res.end();
+  } catch (err) {
+    console.error('[cv-checker error]', err);
+    sendEvent('error', { error: err instanceof Error ? err.message : 'CV analysis failed unexpectedly.' });
+    res.end();
   }
 });
 

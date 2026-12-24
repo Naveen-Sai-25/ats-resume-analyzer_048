@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { label: 'Home', to: '/' },
   { label: 'Analyze Resume', to: '/analyze' },
   { label: 'Dashboard', to: '/dashboard' },
+  { label: 'CV Checker', to: '/cv-checker' },
   { label: 'Analysis History', to: '/history' },
   { label: 'About', to: '/about' },
   { label: 'Contact', to: '/contact' },

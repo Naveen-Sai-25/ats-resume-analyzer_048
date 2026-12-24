@@ -15,6 +15,7 @@ import { ProfilePage } from '@/pages/ProfilePage';
 import { AboutPage } from '@/pages/AboutPage';
 import { ContactPage } from '@/pages/ContactPage';
 import { AdminPage } from '@/pages/AdminPage';
+import { CvCheckerPage } from '@/pages/CvCheckerPage';
 
 export default function App() {
   return (
@@ -47,6 +48,14 @@ export default function App() {
                   element={
                     <ProtectedRoute>
                       <DashboardPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/cv-checker"
+                  element={
+                    <ProtectedRoute>
+                      <CvCheckerPage />
                     </ProtectedRoute>
                   }
                 />
