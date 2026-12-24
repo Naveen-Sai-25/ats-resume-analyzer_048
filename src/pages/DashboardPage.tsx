@@ -64,6 +64,9 @@ export function DashboardPage() {
 
   const latestGeneral = analyses[0]?.generalScore ?? null;
   const latestJobMatch = analyses.find((a) => a.jobMatchScore !== null)?.jobMatchScore ?? null;
+  const highestGeneral =
+    analyses.length > 0 ? Math.max(...analyses.map((a) => a.generalScore)) : null;
+  const jobMatchCount = analyses.filter((a) => a.jobMatchScore !== null).length;
 
   const trendData = [...analyses]
     .slice(0, 10)
@@ -102,36 +105,38 @@ export function DashboardPage() {
           {/* KPI Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="card p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Analyses</p>
-              <p className="mt-2 text-3xl font-extrabold text-slate-900 dark:text-white">{analyses.length}</p>
-              <p className="mt-1 text-xs text-slate-500">{resumes.length} resume file(s) stored</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Checks</p>
+              <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">{analyses.length}</p>
+              <p className="mt-1 text-xs text-slate-500">{resumes.length} resume file(s) saved</p>
             </div>
             <div className="card p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400">
-                Latest General ATS
+              <p className="text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-400">
+                Latest Overall Score
               </p>
-              <p className="mt-2 text-3xl font-extrabold text-slate-900 dark:text-white">
+              <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
                 {latestGeneral !== null ? `${latestGeneral} / 100` : '—'}
               </p>
               <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                <BarChart3 className="h-3.5 w-3.5 text-brand-500" /> Independent rubric
+                <BarChart3 className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" /> Most recent check
               </p>
             </div>
             <div className="card p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 Latest Job Match
               </p>
-              <p className="mt-2 text-3xl font-extrabold text-slate-900 dark:text-white">
+              <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
                 {latestJobMatch !== null ? `${latestJobMatch} / 100` : '—'}
               </p>
               <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                <Target className="h-3.5 w-3.5 text-emerald-500" /> Never merged with General
+                <Target className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> {jobMatchCount} job match check(s)
               </p>
             </div>
             <div className="card p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">PDF Reports</p>
-              <p className="mt-2 text-3xl font-extrabold text-slate-900 dark:text-white">{analyses.length}</p>
-              <p className="mt-1 text-xs text-slate-500">Ready for instant download</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Best Score</p>
+              <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+                {highestGeneral !== null ? `${highestGeneral} / 100` : '—'}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">Highest overall resume score</p>
             </div>
           </div>
 
