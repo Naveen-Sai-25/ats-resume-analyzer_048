@@ -20,11 +20,13 @@ import {
   deleteUserAnalysis,
   deleteUserResume,
   getAnyAnalysisByIdForAdmin,
+  getAnyResumeWithTextForAdmin,
   getResumeWithText,
   getSupabaseAdmin,
   getUserAnalysisById,
   isSupabaseConfigured,
   listAllAnalysesForAdmin,
+  listAllResumesForAdmin,
   listUserAnalyses,
   listUserResumes,
   saveAnalysisRecord,
@@ -368,6 +370,153 @@ app.delete('/api/admin/analyses/:id', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('[admin delete analysis error]', err);
     res.status(500).json({ error: 'Unable to delete analysis.' });
+  }
+});
+
+// Admin-only list all uploaded user resumes (so admin can analyze any user's resume)
+app.get('/api/admin/resumes', requireAdmin, async (_req, res) => {
+  try {
+    const resumes = await listAllResumesForAdmin();
+    res.json({ resumes });
+  } catch (err) {
+    console.error('[admin list resumes error]', err);
+    res.status(500).json({ error: 'Unable to load uploaded resumes.' });
+  }
+});
+
+// Admin-only: run a fresh General or Job-Specific analysis on ANY user's saved resume
+app.post('/api/admin/resumes/:resumeId/analyze', requireAdmin, async (req, res) => {
+  const bodySchema = z.object({
+    evaluationType: z.enum(['general', 'job_specific']).default('general'),
+    jobDescription: jobDescriptionSchema.optional(),
+  });
+  const parsedBody = bodySchema.safeParse(req.body || {});
+  if (!parsedBody.success) {
+    res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Invalid analysis options.' });
+    return;
+  }
+
+  const { evaluationType, jobDescription } = parsedBody.data;
+  if (evaluationType === 'job_specific' && !jobDescription) {
+    res.status(400).json({ error: 'Please provide job description details for a job match check.' });
+    return;
+  }
+
+  try {
+    const stored = await getAnyResumeWithTextForAdmin(String(req.params.resumeId));
+    if (!stored) {
+      res.status(404).json({ error: 'User resume not found.' });
+      return;
+    }
+
+    const parsedResume = reconstructParsedResume(stored.record, stored.extractedText);
+    const { result: generalEvaluation, aiMode: genAiMode } = await runGeneralAtsEvaluation(parsedResume);
+
+    let jobMatchEvaluation = null;
+    let finalAiMode = genAiMode;
+    if (evaluationType === 'job_specific' && jobDescription) {
+      const jdRun = await runJobMatchEvaluation(parsedResume, jobDescription);
+      jobMatchEvaluation = jdRun.result;
+      if (jdRun.aiMode !== 'deterministic') finalAiMode = jdRun.aiMode;
+    }
+
+    const analysis: FullAnalysisRecord = {
+      id: `admin-review-${crypto.randomUUID()}`,
+      userId: stored.record.userId,
+      userName: stored.record.userName,
+      userEmail: stored.record.userEmail,
+      resumeId: stored.record.id,
+      jobDescriptionId: null,
+      fileName: stored.record.fileName,
+      fileType: stored.record.fileType,
+      fileSizeBytes: stored.record.fileSizeBytes,
+      evaluationType,
+      generalScore: generalEvaluation.score,
+      jobMatchScore: jobMatchEvaluation ? jobMatchEvaluation.score : null,
+      jobTitle: jobDescription?.jobTitle || null,
+      companyName: jobDescription?.companyName || null,
+      generalEvaluation,
+      jobMatchEvaluation,
+      parsedMetrics: stored.record.metrics,
+      aiMode: finalAiMode,
+      createdAt: new Date().toISOString(),
+      jobDescriptionInput: jobDescription || null,
+    };
+
+    res.json({ analysis });
+  } catch (err) {
+    console.error('[admin analyze user resume error]', err);
+    res.status(500).json({ error: 'Unable to analyze this resume right now.' });
+  }
+});
+
+// Admin-only: upload & analyze ANY resume file directly in the Admin portal
+app.post('/api/admin/analyze-upload', requireAdmin, upload.single('resume'), async (req, res) => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: 'Please select a PDF or DOCX resume file.' });
+      return;
+    }
+
+    const evaluationTypeRaw = req.body?.evaluationType === 'job_specific' ? 'job_specific' : 'general';
+    let jobDescription: z.infer<typeof jobDescriptionSchema> | undefined;
+
+    if (evaluationTypeRaw === 'job_specific') {
+      const jdRaw = req.body?.jobDescription ? JSON.parse(String(req.body.jobDescription)) : null;
+      const jdCheck = jobDescriptionSchema.safeParse(jdRaw);
+      if (!jdCheck.success) {
+        res.status(400).json({ error: jdCheck.error.issues[0]?.message || 'Invalid job description.' });
+        return;
+      }
+      jobDescription = jdCheck.data;
+    }
+
+    const parsedResume = await parseResumeBuffer(req.file.buffer, req.file.originalname, req.file.mimetype);
+    const { result: generalEvaluation, aiMode: genAiMode } = await runGeneralAtsEvaluation(parsedResume);
+
+    let jobMatchEvaluation = null;
+    let finalAiMode = genAiMode;
+    if (evaluationTypeRaw === 'job_specific' && jobDescription) {
+      const jdRun = await runJobMatchEvaluation(parsedResume, jobDescription);
+      jobMatchEvaluation = jdRun.result;
+      if (jdRun.aiMode !== 'deterministic') finalAiMode = jdRun.aiMode;
+    }
+
+    const analysis: FullAnalysisRecord = {
+      id: `admin-upload-${crypto.randomUUID()}`,
+      userId: 'admin',
+      userName: 'Admin Direct Review',
+      userEmail: req.body?.candidateEmail ? String(req.body.candidateEmail).trim() : null,
+      resumeId: 'admin-upload',
+      jobDescriptionId: null,
+      fileName: req.file.originalname,
+      fileType: parsedResume.metrics.fileType,
+      fileSizeBytes: parsedResume.metrics.fileSizeBytes,
+      evaluationType: evaluationTypeRaw,
+      generalScore: generalEvaluation.score,
+      jobMatchScore: jobMatchEvaluation ? jobMatchEvaluation.score : null,
+      jobTitle: jobDescription?.jobTitle || null,
+      companyName: jobDescription?.companyName || null,
+      generalEvaluation,
+      jobMatchEvaluation,
+      parsedMetrics: parsedResume.metrics,
+      aiMode: finalAiMode,
+      createdAt: new Date().toISOString(),
+      jobDescriptionInput: jobDescription || null,
+    };
+
+    res.json({ analysis });
+  } catch (err) {
+    if (err instanceof ResumeParseError) {
+      res.status(err.statusCode).json({ error: err.message, code: err.code });
+      return;
+    }
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      res.status(400).json({ error: 'File exceeds the 10 MB maximum upload limit.' });
+      return;
+    }
+    console.error('[admin analyze upload error]', err);
+    res.status(500).json({ error: 'Unable to read and analyze the uploaded resume.' });
   }
 });
 

@@ -78,6 +78,75 @@ export async function deleteAdminAnalysis(id: string): Promise<void> {
   }
 }
 
+export interface AdminResumeSummary extends UploadedResumeRecord {
+  userName: string | null;
+  userEmail: string | null;
+}
+
+export async function listAdminResumes(): Promise<AdminResumeSummary[]> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/admin/resumes`, {
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Unable to load uploaded resumes.');
+  }
+  const data = (await res.json()) as { resumes: AdminResumeSummary[] };
+  return data.resumes || [];
+}
+
+export async function adminAnalyzeUserResume(payload: {
+  resumeId: string;
+  evaluationType: EvaluationType;
+  jobDescription?: JobDescriptionInput;
+}): Promise<FullAnalysisRecord> {
+  const authHeader = await getAuthHeader();
+  const res = await fetch(`${API_BASE}/admin/resumes/${encodeURIComponent(payload.resumeId)}/analyze`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: authHeader,
+    },
+    body: JSON.stringify({
+      evaluationType: payload.evaluationType,
+      jobDescription: payload.jobDescription,
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { analysis?: FullAnalysisRecord; error?: string };
+  if (!res.ok || !data.analysis) {
+    throw new Error(data.error || 'Unable to analyze this user resume.');
+  }
+  return data.analysis;
+}
+
+export async function adminAnalyzeUploadedFile(payload: {
+  file: File;
+  evaluationType: EvaluationType;
+  jobDescription?: JobDescriptionInput;
+  candidateEmail?: string;
+}): Promise<FullAnalysisRecord> {
+  const authHeader = await getAuthHeader();
+  const formData = new FormData();
+  formData.append('resume', payload.file);
+  formData.append('evaluationType', payload.evaluationType);
+  if (payload.candidateEmail) formData.append('candidateEmail', payload.candidateEmail);
+  if (payload.evaluationType === 'job_specific' && payload.jobDescription) {
+    formData.append('jobDescription', JSON.stringify(payload.jobDescription));
+  }
+
+  const res = await fetch(`${API_BASE}/admin/analyze-upload`, {
+    method: 'POST',
+    headers: { Authorization: authHeader },
+    body: formData,
+  });
+  const data = (await res.json().catch(() => ({}))) as { analysis?: FullAnalysisRecord; error?: string };
+  if (!res.ok || !data.analysis) {
+    throw new Error(data.error || 'Unable to read and analyze the uploaded resume.');
+  }
+  return data.analysis;
+}
+
 export async function fetchHealth(): Promise<BackendHealthStatus> {
   const res = await fetch(`${API_BASE}/health`);
   if (!res.ok) throw new Error('Backend API is unreachable.');

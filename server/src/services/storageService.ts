@@ -300,6 +300,110 @@ export async function deleteAnyAnalysisForAdmin(analysisId: string): Promise<boo
   return store.analyses.length < before;
 }
 
+export interface AdminResumeSummary extends UploadedResumeRecord {
+  userName: string | null;
+  userEmail: string | null;
+}
+
+export async function listAllResumesForAdmin(): Promise<AdminResumeSummary[]> {
+  const client = getSupabaseAdmin();
+  if (client) {
+    const [{ data: rows, error }, { data: profiles }] = await Promise.all([
+      client
+        .from('resumes')
+        .select('id, user_id, file_name, file_path, file_type, file_size_bytes, page_count, word_count, uploaded_at, parsed_metrics, extracted_text')
+        .order('uploaded_at', { ascending: false }),
+      client.from('profiles').select('id, full_name, email'),
+    ]);
+    if (error || !rows) return [];
+    const profileMap = new Map<string, { fullName: string; email: string }>();
+    for (const p of profiles || []) {
+      profileMap.set(p.id, { fullName: p.full_name || '', email: p.email || '' });
+    }
+    return rows.map((row) => {
+      const p = profileMap.get(row.user_id);
+      return {
+        id: row.id,
+        userId: row.user_id,
+        userName: p?.fullName || null,
+        userEmail: p?.email || null,
+        fileName: row.file_name,
+        filePath: row.file_path,
+        fileType: row.file_type,
+        fileSizeBytes: row.file_size_bytes,
+        pageCount: row.page_count,
+        wordCount: row.word_count,
+        uploadedAt: row.uploaded_at,
+        metrics: row.parsed_metrics,
+        previewText: (row.extracted_text || '').slice(0, 600),
+      };
+    });
+  }
+
+  const store = await readLocalStore();
+  return store.resumes.map(({ extractedText: _unused, ...rest }) => {
+    const p = store.profiles[rest.userId];
+    return {
+      ...rest,
+      userName: p?.fullName || null,
+      userEmail: p?.email || null,
+    };
+  });
+}
+
+export async function getAnyResumeWithTextForAdmin(
+  resumeId: string
+): Promise<{ record: AdminResumeSummary; extractedText: string } | null> {
+  const client = getSupabaseAdmin();
+  if (client) {
+    const { data, error } = await client
+      .from('resumes')
+      .select('*')
+      .eq('id', resumeId)
+      .maybeSingle();
+    if (error || !data) return null;
+
+    const { data: profile } = await client
+      .from('profiles')
+      .select('full_name, email')
+      .eq('id', data.user_id)
+      .maybeSingle();
+
+    return {
+      record: {
+        id: data.id,
+        userId: data.user_id,
+        userName: profile?.full_name || null,
+        userEmail: profile?.email || null,
+        fileName: data.file_name,
+        filePath: data.file_path,
+        fileType: data.file_type,
+        fileSizeBytes: data.file_size_bytes,
+        pageCount: data.page_count,
+        wordCount: data.word_count,
+        uploadedAt: data.uploaded_at,
+        metrics: data.parsed_metrics,
+        previewText: (data.extracted_text || '').slice(0, 800),
+      },
+      extractedText: data.extracted_text || '',
+    };
+  }
+
+  const store = await readLocalStore();
+  const found = store.resumes.find((r) => r.id === resumeId);
+  if (!found) return null;
+  const p = store.profiles[found.userId];
+  const { extractedText, ...rest } = found;
+  return {
+    record: {
+      ...rest,
+      userName: p?.fullName || null,
+      userEmail: p?.email || null,
+    },
+    extractedText,
+  };
+}
+
 export async function saveUploadedResume(params: {
   userId: string;
   isGuest: boolean;

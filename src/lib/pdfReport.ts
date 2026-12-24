@@ -270,3 +270,106 @@ export function generateAtsPdfReport(analysis: FullAnalysisRecord): void {
   const safeName = analysis.fileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
   doc.save(`ATS_Report_${safeName}.pdf`);
 }
+
+export function generateAdminOverviewPdf(params: {
+  analyses: FullAnalysisRecord[];
+  totalUsers: number;
+  avgGeneralScore: number;
+  avgJobMatchScore: number | null;
+  topWeaknesses: { label: string; count: number }[];
+  topMissingKeywords: { keyword: string; count: number }[];
+}): void {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 42;
+  let y = 48;
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, pageWidth, 84, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(19);
+  doc.text('Overall Admin Analysis Report', margin, 38);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.text(`Generated ${new Date().toLocaleString()}  |  ATS Resume Analyzer`, margin, 58);
+
+  y = 110;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text('1. Summary Metrics', margin, y);
+  y += 10;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: 'grid',
+    styles: { fontSize: 9.5, cellPadding: 6 },
+    body: [
+      ['Total Analyses', String(params.analyses.length), 'Unique Users', String(params.totalUsers)],
+      [
+        'Avg. General Score',
+        params.analyses.length > 0 ? `${params.avgGeneralScore} / 100` : '—',
+        'Avg. Job Match Score',
+        params.avgJobMatchScore !== null ? `${params.avgJobMatchScore} / 100` : '—',
+      ],
+    ],
+  });
+  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 20;
+
+  const bands = [
+    { label: 'Excellent (90–100)', count: params.analyses.filter((a) => a.generalScore >= 90).length },
+    { label: 'Very Good (80–89)', count: params.analyses.filter((a) => a.generalScore >= 80 && a.generalScore < 90).length },
+    { label: 'Good (70–79)', count: params.analyses.filter((a) => a.generalScore >= 70 && a.generalScore < 80).length },
+    { label: 'Needs Improvement (60–69)', count: params.analyses.filter((a) => a.generalScore >= 60 && a.generalScore < 70).length },
+    { label: 'Below 60', count: params.analyses.filter((a) => a.generalScore < 60).length },
+  ];
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text('2. General Score Distribution', margin, y);
+  y += 10;
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    head: [['Score Band', 'Count']],
+    body: bands.map((b) => [b.label, String(b.count)]),
+    styles: { fontSize: 9, cellPadding: 5 },
+    headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+  });
+  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 20;
+
+  if (params.topWeaknesses.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text('3. Most Common Areas to Improve', margin, y);
+    y += 10;
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin },
+      head: [['Category / Issue', 'Occurrences']],
+      body: params.topWeaknesses.slice(0, 8).map((w) => [w.label, String(w.count)]),
+      styles: { fontSize: 8.5, cellPadding: 5 },
+      headStyles: { fillColor: [217, 119, 6], textColor: 255 },
+    });
+    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 20;
+  }
+
+  if (params.topMissingKeywords.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text('4. Most Frequently Missing Job Keywords', margin, y);
+    y += 10;
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin },
+      head: [['Keyword', 'Times Missing']],
+      body: params.topMissingKeywords.slice(0, 10).map((k) => [k.keyword, String(k.count)]),
+      styles: { fontSize: 8.5, cellPadding: 5 },
+      headStyles: { fillColor: [5, 150, 105], textColor: 255 },
+    });
+  }
+
+  doc.save(`Admin_Overall_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
+}
